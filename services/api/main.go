@@ -1,18 +1,27 @@
-// Command api receives signed report metadata from the Android app.
+// Command api receives signed report metadata from the Android app and
+// authorises media uploads for tusd.
 //
-// Phase 0: health, metrics and dependency wiring only.
-// Readiness depends on NATS JetStream alone, not on PostgreSQL. The API's job
-// is to durably enqueue a report and acknowledge it; a slow or failed
-// database must never stop phones from getting acknowledgements
-// (see ADR-0003 and the priority-lane design).
+// Readiness depends on NATS JetStream alone, never on PostgreSQL. The API's
+// job is to durably enqueue a report and acknowledge it; a slow or failed
+// database must not stop phones from getting acknowledgements (ADR-0003).
+//
+// Listeners:
+//
+//	:8080  public:   POST /v1/reports, /healthz, /readyz, /metrics
+//	:8081  internal: POST /internal/tusd/hooks (cluster only, never routed by the gateway)
 package main
 
 import (
 	"context"
 	"net/http"
 
+	"github.com/nats-io/nats.go/jetstream"
+
 	"sagarsetu/pkg/deps"
+	"sagarsetu/pkg/health"
+	"sagarsetu/pkg/intake"
 	"sagarsetu/pkg/service"
+	"sagarsetu/pkg/streams"
 )
 
 func main() {
@@ -22,7 +31,17 @@ func main() {
 			return err
 		}
 		rt.OnShutdown(func(context.Context) { _ = nc.Drain() })
+		js, err := jetstream.New(nc)
+		if err != nil {
+			return err
+		}
 		rt.AddCheck(deps.NATSCheck(nc))
+		ensurer := &streams.Ensurer{JS: js}
+		rt.AddCheck(health.Check{Name: "streams", Critical: true, Fn: ensurer.Check})
+
+		srv := intake.New(js, rt.Log, rt.Metrics)
+		rt.Mux.Handle("POST /v1/reports", srv.Reports())
+		rt.HandleInternal("POST /internal/tusd/hooks", srv.TusdHooks())
 
 		rt.Mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("sagarsetu api\n"))

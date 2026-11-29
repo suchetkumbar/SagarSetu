@@ -33,12 +33,24 @@ import (
 
 // Runtime is handed to a service's setup function.
 type Runtime struct {
-	Name     string
-	Log      *slog.Logger
-	Metrics  *prometheus.Registry
-	Mux      *http.ServeMux
+	Name    string
+	Log     *slog.Logger
+	Metrics *prometheus.Registry
+	Mux     *http.ServeMux // public routes (exposed through the gateway)
+	// Internal routes (e.g. tusd hooks) are served on INTERNAL_PORT (default
+	// 8081). The gateway never routes that port, so the cluster can reach
+	// these routes and the internet cannot.
+	Internal *http.ServeMux
 	checks   []health.Check
 	cleanups []func(context.Context)
+	internal bool
+	ctx      context.Context // service lifetime; cancelled on SIGTERM
+}
+
+// HandleInternal registers a route on the internal listener.
+func (r *Runtime) HandleInternal(pattern string, h http.Handler) {
+	r.internal = true
+	r.Internal.Handle(pattern, h)
 }
 
 // AddCheck registers a readiness check.
@@ -77,7 +89,7 @@ func Run(name string, setup func(ctx context.Context, rt *Runtime) error) error 
 		buildInfoGauge(name),
 	)
 
-	rt := &Runtime{Name: name, Log: log, Metrics: metrics, Mux: http.NewServeMux()}
+	rt := &Runtime{Name: name, Log: log, Metrics: metrics, Mux: http.NewServeMux(), Internal: http.NewServeMux(), ctx: ctx}
 	if err := setup(ctx, rt); err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
@@ -87,23 +99,20 @@ func Run(name string, setup func(ctx context.Context, rt *Runtime) error) error 
 	rt.Mux.Handle("GET /readyz", reg.ReadyHandler())
 	rt.Mux.Handle("GET /metrics", promhttp.HandlerFor(metrics, promhttp.HandlerOpts{Registry: metrics}))
 
-	addr := ":" + envOr("PORT", "8080")
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           rt.Mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       90 * time.Second,
+	servers := []*http.Server{newServer(":"+envOr("PORT", "8080"), rt.Mux)}
+	if rt.internal {
+		servers = append(servers, newServer(":"+envOr("INTERNAL_PORT", "8081"), rt.Internal))
 	}
 
-	errc := make(chan error, 1)
-	go func() {
-		log.Info("listening", slog.String("addr", addr), slog.String("version", buildinfo.Version), slog.String("commit", buildinfo.Commit))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errc <- err
-		}
-	}()
+	errc := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func() {
+			log.Info("listening", slog.String("addr", srv.Addr), slog.String("version", buildinfo.Version), slog.String("commit", buildinfo.Commit))
+			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- err
+			}
+		}()
+	}
 
 	select {
 	case err := <-errc:
@@ -118,8 +127,10 @@ func Run(name string, setup func(ctx context.Context, rt *Runtime) error) error 
 
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		log.Error("http shutdown", slog.Any("err", err))
+	for _, srv := range servers {
+		if err := srv.Shutdown(sctx); err != nil {
+			log.Error("http shutdown", slog.String("addr", srv.Addr), slog.Any("err", err))
+		}
 	}
 	for i := len(rt.cleanups) - 1; i >= 0; i-- {
 		rt.cleanups[i](sctx)
@@ -129,6 +140,17 @@ func Run(name string, setup func(ctx context.Context, rt *Runtime) error) error 
 	}
 	log.Info("stopped")
 	return nil
+}
+
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       90 * time.Second,
+	}
 }
 
 func buildInfoGauge(name string) prometheus.Collector {

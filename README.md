@@ -4,7 +4,7 @@
 
 Built for Smart India Hackathon problem SIH25039 (INCOIS, Ministry of Earth Sciences) as a DevOps/SRE portfolio project. The platform is designed for the moment traffic peaks: during a cyclone, while networks and infrastructure are failing.
 
-> **Status: Phase 0, foundations.** The local platform runs end to end with health checks. The report flow, Android app, moderation, cloud deployment, CI/CD, observability, load and chaos testing arrive in later phases.
+> **Status: Phase 1 in progress.** The backend core loop works end to end: a signed report is accepted, durably queued and stored exactly once, however many times the phone retries, and its media uploads resumably. The Android app is next; then moderation, cloud deployment, CI/CD, observability, and load and chaos testing.
 
 ## Architecture
 
@@ -69,14 +69,16 @@ task up       # create the cluster, deploy everything, run the acceptance check
 | `task images` | Build every image for linux/amd64 and linux/arm64 |
 | `task down` | Delete the local cluster |
 
-While `task dev` runs, these are port-forwarded: the API on http://localhost:8081, the moderation console on http://localhost:8088, and Keycloak on http://localhost:8180.
+While `task dev` runs, these are port-forwarded: the API on http://localhost:8090, the moderation console on http://localhost:8088, and Keycloak on http://localhost:8180.
 
 ## Repository layout
 
 ```
 services/        Go services: api, ingest-worker, media-worker, cluster-worker, alerts, moderation-web
-pkg/             shared Go packages: service runtime, health, logging (PII redaction), deps, telemetry
-tools/           smoke test, Garage bootstrap, local secret generator
+pkg/             shared Go packages: report format + signing, intake, streams, consumers, db, client, runtime
+tools/           smoke test, migrations, Garage bootstrap, local secret generator
+contracts/       OpenAPI spec for the public API (tested against server validation)
+tests/          cross-component integration tests (Testcontainers)
 deploy/helm/     one generic service chart (schema-enforced limits) + per-service values
 deploy/local/    k3d cluster config and local platform manifests
 Dockerfile       one multi-arch build for every Go binary
@@ -86,8 +88,8 @@ Taskfile.yml     every common command
 
 ## Roadmap
 
-1. **Foundations.** Local platform, health checks, multi-arch builds *(current)*
-2. Offline-first report loop: Android outbox, signed payloads, resumable media, proven idempotency
+1. **Foundations.** Local platform, health checks, multi-arch builds *(done)*
+2. **Offline-first report loop.** Signed payloads, idempotent intake, resumable media *(backend done)*; Android outbox and sync *(in progress)*
 3. Moderation, spatio-temporal clustering, area-targeted alerts
 4. Cloud platform on Oracle ARM: OpenTofu, k3s, Argo CD GitOps, Kyverno, signed images
 5. CI/CD and mobile delivery: SBOMs, scans, attestations, canary with automatic rollback, Maestro

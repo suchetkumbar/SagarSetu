@@ -1,6 +1,9 @@
 image:
   repository: sagarsetu/api
 
+# tusd hooks call POST /internal/tusd/hooks here; never exposed by the gateway.
+internalPort: 8081
+
 env:
   - name: NATS_URL
     value: nats://nats:4222

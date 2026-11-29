@@ -43,9 +43,18 @@ spec:
             - name: http
               containerPort: {{ .Values.port }}
               protocol: TCP
+            {{- if .Values.internalPort }}
+            - name: internal
+              containerPort: {{ .Values.internalPort }}
+              protocol: TCP
+            {{- end }}
           env:
             - name: PORT
               value: {{ .Values.port | quote }}
+            {{- if .Values.internalPort }}
+            - name: INTERNAL_PORT
+              value: {{ .Values.internalPort | quote }}
+            {{- end }}
             - name: MEMORY_LIMIT_BYTES
               valueFrom:
                 resourceFieldRef:

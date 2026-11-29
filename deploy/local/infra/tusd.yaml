@@ -1,6 +1,8 @@
 # tusd: resumable uploads (tus protocol) straight into Garage.
-# Phase 0: upload path only. Phase 1 adds pre-create hooks to `api` that check
-# a device signature and report ID before any byte is stored.
+# Every upload is authorised by api's internal hook endpoint:
+#   pre-create   device signature + report binding + size limit; nothing stored if rejected
+#   pre-finish   publish media.uploaded (blocking, so failures reach the client)
+#   post-finish  second publish attempt; JetStream dedups by media_id
 apiVersion: v1
 kind: Service
 metadata:
@@ -47,6 +49,10 @@ spec:
             - -max-size=52428800 # 50 MiB; the app compresses media before upload
             - -disable-download # media is served only after processing, never raw
             - -expose-metrics=true
+            - -hooks-http=http://api:8081/internal/tusd/hooks
+            - -hooks-enabled-events=pre-create,pre-finish,post-finish
+            - -hooks-http-retry=3
+            - -hooks-http-backoff=1s
           env:
             - {name: AWS_REGION, value: garage}
           envFrom:

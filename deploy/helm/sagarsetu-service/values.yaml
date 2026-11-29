@@ -9,6 +9,10 @@ replicaCount: 1
 # -- HTTP port serving the app plus /healthz, /readyz and /metrics.
 port: 8080
 
+# -- Optional internal-only port (0 = off). Exposed on the Service for
+# in-cluster callers (e.g. tusd hooks) but never routed by the gateway.
+internalPort: 0
+
 # -- Extra environment, as a Kubernetes EnvVar list.
 env: []
 # -- envFrom sources (Secrets / ConfigMaps).

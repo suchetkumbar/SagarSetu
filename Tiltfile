@@ -82,7 +82,8 @@ k8s_resource('garage-bootstrap', resource_deps=['garage'], labels=['platform'])
 
 # ---------- tusd, Martin, Keycloak ----------
 k8s_yaml('deploy/local/infra/tusd.yaml')
-k8s_resource('tusd', resource_deps=['garage-bootstrap'], labels=['platform'])
+# tusd authorises every upload through api's internal hook endpoint.
+k8s_resource('tusd', resource_deps=['garage-bootstrap', 'api'], labels=['platform'])
 
 k8s_yaml('deploy/local/infra/martin.yaml')
 k8s_resource('martin', resource_deps=['postgres'], labels=['platform'])
@@ -90,15 +91,21 @@ k8s_resource('martin', resource_deps=['postgres'], labels=['platform'])
 k8s_yaml('deploy/local/infra/keycloak.yaml')
 k8s_resource('keycloak', resource_deps=['postgres'], labels=['platform'], port_forwards=['8180:8080'])
 
+# ---------- database migrations ----------
+docker_build('sagarsetu/migrate', '.', build_args={'CMD': 'tools/migrate'})
+k8s_yaml('deploy/local/migrate.yaml')
+k8s_resource('db-migrate', resource_deps=['postgres'], labels=['platform'])
+
 # ---------- SagarSetu services ----------
+# api deliberately does not depend on postgres or db-migrate (ADR-0003).
 SERVICES = {
     # name: (resource deps, local port-forward)
-    'api': (['nats'], '8081:8080'),
-    'ingest-worker': (['nats', 'postgres'], None),
-    'media-worker': (['nats', 'postgres', 'garage-bootstrap'], None),
-    'cluster-worker': (['nats', 'postgres'], None),
-    'alerts': (['nats', 'postgres'], None),
-    'moderation-web': (['postgres', 'keycloak'], '8088:8080'),
+    'api': (['nats'], '8090:8080'),
+    'ingest-worker': (['nats', 'db-migrate'], None),
+    'media-worker': (['nats', 'db-migrate', 'garage-bootstrap'], None),
+    'cluster-worker': (['nats', 'db-migrate'], None),
+    'alerts': (['nats', 'db-migrate'], None),
+    'moderation-web': (['db-migrate', 'keycloak'], '8088:8080'),
 }
 
 for svc, (deps, pf) in SERVICES.items():
@@ -111,7 +118,7 @@ for svc, (deps, pf) in SERVICES.items():
     ))
     k8s_resource(svc, resource_deps=deps, labels=['services'], port_forwards=[pf] if pf else [])
 
-# ---------- Phase 0 acceptance: smoke test ----------
+# ---------- acceptance: smoke test (platform health + end-to-end core loop) ----------
 docker_build('sagarsetu/smoke', '.', build_args={'CMD': 'tools/smoke'})
 k8s_yaml('deploy/local/smoke.yaml')
 k8s_resource('smoke', new_name='smoke-template', labels=['tests'], resource_deps=['platform-config'])

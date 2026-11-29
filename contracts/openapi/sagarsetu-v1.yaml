@@ -1,0 +1,170 @@
+openapi: 3.1.0
+info:
+  title: SagarSetu public API
+  version: 1.0.0
+  description: |
+    Report intake for the SagarSetu Android app.
+
+    **Signing.** Each device holds an EC P-256 key in Android Keystore. The
+    client signs the exact request-body bytes with ECDSA-SHA256 and sends the
+    ASN.1 DER signature, base64-encoded, in `X-Signature`. The body carries
+    the public key (`device_key`, SPKI DER, base64), so the server verifies
+    statelessly. The device ID is derived from the key, never claimed.
+
+    **Retries.** Clients keep a report in their outbox until they receive a
+    `202`, and resend the *same bytes* with the same signature. Any number of
+    retries produces one stored report (`id` is the idempotency key).
+    On `503`, honour `Retry-After`, and otherwise use exponential backoff
+    with jitter.
+
+    **Media** is uploaded separately with the tus 1.0 protocol (see the
+    `TusUploadMetadata` schema), after or independently of the report.
+license:
+  name: Apache-2.0
+  identifier: Apache-2.0
+servers:
+  - url: http://localhost:8090
+    description: local (task dev port-forward)
+
+paths:
+  /v1/reports:
+    post:
+      operationId: submitReport
+      summary: Submit a signed hazard report
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          description: base64(DER ECDSA-P256-SHA256 signature over the raw request body)
+          schema: {type: string, maxLength: 120}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Report"}
+      responses:
+        "202":
+          description: Durably accepted. The report will be persisted exactly once. Remove it from the outbox.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Accepted"}
+        "400":
+          description: Invalid report. Retrying the same bytes will fail again, so surface the error to the user.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401":
+          description: Missing or invalid signature.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: Body larger than 16 KiB.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: Temporarily unable to accept. Keep the report in the outbox and retry.
+          headers:
+            Retry-After:
+              schema: {type: integer, minimum: 1}
+              description: Seconds to wait before retrying.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /healthz:
+    get:
+      operationId: liveness
+      responses:
+        "200": {description: Process is alive}
+  /readyz:
+    get:
+      operationId: readiness
+      responses:
+        "200": {description: Ready to accept reports}
+        "503": {description: Not ready or draining}
+
+components:
+  schemas:
+    Report:
+      type: object
+      additionalProperties: false
+      required: [v, id, device_key, hazard, severity, lat, lon, accuracy_m, observed_at]
+      properties:
+        v: {type: integer, const: 1}
+        id:
+          type: string
+          format: uuid
+          description: UUIDv7 (preferred) or v4, lowercase, generated on the device. Idempotency key.
+        device_key:
+          type: string
+          contentEncoding: base64
+          description: SPKI DER of the device's EC P-256 public key.
+        hazard:
+          type: string
+          enum: [abnormal_waves, coastal_flooding, erosion, unusual_sea, other]
+        severity:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: 1 minor, 2 moderate, 3 severe, 4 life-threatening
+        lat: {type: number, minimum: -90, maximum: 90}
+        lon: {type: number, minimum: -180, maximum: 180}
+        accuracy_m: {type: number, minimum: 0, maximum: 10000}
+        observed_at:
+          type: string
+          format: date-time
+          description: Device clock. At most 10 minutes in the future and 30 days in the past, relative to server receipt.
+        note: {type: string, maxLength: 500, description: "At most 500 characters (not bytes)."}
+        lang: {type: string, maxLength: 16, description: "BCP 47 tag of the note, e.g. ta, hi, en."}
+        media:
+          type: array
+          maxItems: 4
+          items: {$ref: "#/components/schemas/MediaRef"}
+        app_version: {type: string, maxLength: 32}
+
+    MediaRef:
+      type: object
+      additionalProperties: false
+      required: [id, kind]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [photo, video, audio]}
+
+    Accepted:
+      type: object
+      required: [id, status, duplicate]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, const: accepted}
+        duplicate:
+          type: boolean
+          description: True when this was a retry of a report already accepted.
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        problems:
+          type: array
+          items: {type: string}
+          description: Every validation problem found, so a client can show them all at once.
+
+    TusUploadMetadata:
+      description: |
+        tus 1.0 `Upload-Metadata` keys required on creation (POST to the tus
+        endpoint), each value base64-encoded per the tus spec. `Upload-Length`
+        is mandatory: deferred lengths are rejected.
+        `sig` = base64(DER ECDSA-P256-SHA256) over the UTF-8 bytes of
+        "sagarsetu-media-v1\n{media_id}\n{report_id}\n{kind}\n{Upload-Length}".
+        Size limits: photo 5 MiB, audio 5 MiB, video 50 MiB.
+      type: object
+      required: [report_id, media_id, kind, device_key, sig]
+      properties:
+        report_id: {type: string, format: uuid}
+        media_id: {type: string, format: uuid}
+        kind: {type: string, enum: [photo, video, audio]}
+        device_key: {type: string, contentEncoding: base64}
+        sig: {type: string, contentEncoding: base64}

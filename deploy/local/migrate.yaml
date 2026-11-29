@@ -1,0 +1,33 @@
+# Applies pkg/db/migrations before the workers start. Idempotent, and guarded
+# by an advisory lock. In the cloud this becomes an Argo CD PreSync hook.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: db-migrate, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: db-migrate}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: sagarsetu/migrate
+          env:
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: pg-app, key: uri}}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}

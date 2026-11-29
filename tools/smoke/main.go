@@ -1,4 +1,4 @@
-// Command smoke is the Phase 0 acceptance test. It runs inside the cluster,
+// Command smoke is the local acceptance test. It runs inside the cluster,
 // checks every component and prints a pass/fail table. It retries each check
 // until SMOKE_TIMEOUT (default 3m), so it can start while pods are still
 // warming up, and exits non-zero if any check never passes.
@@ -7,7 +7,9 @@
 //   - each SagarSetu service's /readyz, which covers that service's own dependencies;
 //   - PostGIS present in the application database;
 //   - an S3 write/read/delete round trip through Garage, using the service credentials;
-//   - a complete two-request tus upload through tusd into Garage;
+//   - tusd rejects an unsigned upload (proves the api hooks are wired);
+//   - the end-to-end core loop: a signed report submitted 3 times is stored
+//     exactly once, and its signed photo upload is recorded against it;
 //   - NATS JetStream, Martin and Keycloak health endpoints.
 package main
 
@@ -19,16 +21,92 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"text/tabwriter"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/google/uuid"
 
+	"sagarsetu/pkg/client"
 	"sagarsetu/pkg/deps"
+	"sagarsetu/pkg/report"
 )
+
+// tusRejectsUnsigned proves tusd consults the api hook: an upload without
+// signed metadata must be refused at creation, before any byte is stored.
+func tusRejectsUnsigned(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, env("TUSD_URL", "http://tusd:1080/files/"), nil)
+	req.Header.Set("Tus-Resumable", "1.0.0")
+	req.Header.Set("Upload-Length", "12")
+	req.Header.Set("Upload-Metadata", "filename c21va2UudHh0") // base64("smoke.txt")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("create: %w", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusCreated {
+		return errors.New("unsigned upload was accepted: tusd hooks are not wired")
+	}
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("hook endpoint unreachable? status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// coreLoop exercises the whole Phase 1 backend path in the cluster:
+// sign → submit three times (simulating retries) → exactly one row in PostGIS
+// → signed photo upload through tusd → media row recorded against the report.
+func coreLoop(ctx context.Context) error {
+	c, err := client.New(env("API_URL", "http://api:8080"), env("TUSD_URL", "http://tusd:1080/files/"))
+	if err != nil {
+		return err
+	}
+	mediaID := uuid.Must(uuid.NewV7()).String()
+	r := c.NewReport("abnormal_waves", 3, 13.0827, 80.2707, report.Media{ID: mediaID, Kind: "photo"})
+	r.AppVersion = "smoke"
+	signed, err := c.Sign(r)
+	if err != nil {
+		return err
+	}
+	for i := 0; i < 3; i++ {
+		resp, err := c.Submit(ctx, signed)
+		if err != nil {
+			return fmt.Errorf("submit %d: %w", i+1, err)
+		}
+		if resp.Status != http.StatusAccepted {
+			return fmt.Errorf("submit %d: status %d: %s", i+1, resp.Status, resp.Body)
+		}
+	}
+	if _, err := c.Upload(ctx, r.ID, mediaID, "photo", bytes.Repeat([]byte{0xFF, 0xD8}, 512)); err != nil {
+		return fmt.Errorf("upload: %w", err)
+	}
+
+	pool, err := deps.OpenPostgres(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	for {
+		var reports, media int
+		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM reports WHERE id = $1), (SELECT count(*) FROM media WHERE id = $2 AND report_id = $1)`,
+			r.ID, mediaID).Scan(&reports, &media)
+		switch {
+		case err != nil:
+			return fmt.Errorf("query: %w", err)
+		case reports > 1:
+			return fmt.Errorf("idempotency broken: %d rows for one report", reports)
+		case reports == 1 && media == 1:
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("not persisted in time (reports=%d media=%d)", reports, media)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
 
 type check struct {
 	name string
@@ -68,7 +146,8 @@ func main() {
 		check{"nats-jetstream", httpOK(env("NATS_HEALTH_URL", "http://nats-headless:8222/healthz?js-enabled-only=true"))},
 		check{"garage/admin-health", httpOK(env("GARAGE_HEALTH_URL", "http://garage:3903/health"))},
 		check{"garage/s3-roundtrip", s3RoundTrip},
-		check{"tusd/upload", tusUpload},
+		check{"tusd/rejects-unsigned", tusRejectsUnsigned},
+		check{"core-loop/report+media", coreLoop},
 		check{"martin", httpOK(env("MARTIN_HEALTH_URL", "http://martin:3000/health"))},
 		check{"keycloak", httpOK(env("KEYCLOAK_HEALTH_URL", "http://keycloak:9000/health/ready"))},
 		check{"keycloak/realm", httpOK(env("OIDC_DISCOVERY_URL", "http://keycloak:8080/realms/sagarsetu/.well-known/openid-configuration"))},
@@ -160,51 +239,6 @@ func s3RoundTrip(ctx context.Context) error {
 	got, _ := io.ReadAll(out.Body)
 	if !bytes.Equal(got, payload) {
 		return errors.New("read-back mismatch")
-	}
-	return nil
-}
-
-// tusUpload performs a complete tus 1.0 upload: a creation POST and then one
-// PATCH carrying all the bytes. It proves that tusd can write to Garage, not
-// just that it listens.
-func tusUpload(ctx context.Context) error {
-	base := env("TUSD_URL", "http://tusd:1080/files/")
-	data := []byte("smoke-upload")
-
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base, nil)
-	req.Header.Set("Tus-Resumable", "1.0.0")
-	req.Header.Set("Upload-Length", fmt.Sprint(len(data)))
-	req.Header.Set("Upload-Metadata", "filename c21va2UudHh0") // base64("smoke.txt")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("create: %w", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("create: status %d", resp.StatusCode)
-	}
-	loc := resp.Header.Get("Location")
-	if loc == "" {
-		return errors.New("create: no Location header")
-	}
-	if strings.HasPrefix(loc, "/") { // relative location
-		loc = strings.TrimSuffix(base, "/files/") + loc
-	}
-
-	req, _ = http.NewRequestWithContext(ctx, http.MethodPatch, loc, bytes.NewReader(data))
-	req.Header.Set("Tus-Resumable", "1.0.0")
-	req.Header.Set("Upload-Offset", "0")
-	req.Header.Set("Content-Type", "application/offset+octet-stream")
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("patch: %w", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("patch: status %d", resp.StatusCode)
-	}
-	if got := resp.Header.Get("Upload-Offset"); got != fmt.Sprint(len(data)) {
-		return fmt.Errorf("patch: offset %q, want %d", got, len(data))
 	}
 	return nil
 }
