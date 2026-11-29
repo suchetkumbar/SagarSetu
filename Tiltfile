@@ -83,7 +83,7 @@ k8s_resource('garage-bootstrap', resource_deps=['garage'], labels=['platform'])
 # ---------- tusd, Martin, Keycloak ----------
 k8s_yaml('deploy/local/infra/tusd.yaml')
 # tusd authorises every upload through api's internal hook endpoint.
-k8s_resource('tusd', resource_deps=['garage-bootstrap', 'api'], labels=['platform'])
+k8s_resource('tusd', resource_deps=['garage-bootstrap', 'api'], labels=['platform'], port_forwards=['1080:1080'])
 
 k8s_yaml('deploy/local/infra/martin.yaml')
 k8s_resource('martin', resource_deps=['postgres'], labels=['platform'])

@@ -1,9 +1,13 @@
-# Default Gitleaks rules. The only exclusion is the per-machine dev-secret
-# output, which is gitignored and never committed (tools/devsecrets), so
-# `gitleaks dir` on a working tree matches what CI sees in git history.
+# Default Gitleaks rules plus two narrow, documented exclusions.
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Gitignored, machine-generated local dev credentials"
+description = "Gitignored, machine-generated local dev credentials (tools/devsecrets); never committed"
 paths = ['''deploy/local/\.generated/''']
+
+[[allowlists]]
+description = """Cross-language contract fixture: an EC P-256 PUBLIC key and signatures \
+produced by Go for the Android tests. The private key is generated in memory and \
+discarded (pkg/report/fixture_test.go); nothing secret is stored."""
+paths = ['''contracts/fixtures/report-v1-signed\.json''']

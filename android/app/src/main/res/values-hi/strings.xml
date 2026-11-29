@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hindi. Draft translation: needs review by a native speaker before the pilot. -->
+<resources>
+    <string name="app_name">सागरसेतु</string>
+    <string name="what_do_you_see">आप क्या देख रहे हैं?</string>
+    <string name="hazard_abnormal_waves">असामान्य लहरें</string>
+    <string name="hazard_coastal_flooding">तटीय बाढ़</string>
+    <string name="hazard_erosion">तटीय कटाव</string>
+    <string name="hazard_unusual_sea">समुद्र का असामान्य व्यवहार</string>
+    <string name="hazard_other">कुछ और</string>
+    <string name="how_serious">यह कितना गंभीर है?</string>
+    <string name="severity_1">मामूली</string>
+    <string name="severity_2">मध्यम</string>
+    <string name="severity_3">गंभीर</string>
+    <string name="severity_4">जान का ख़तरा</string>
+    <string name="location_ok">स्थान मिल गया (±%1$d मी)</string>
+    <string name="location_searching">आपका स्थान खोजा जा रहा है…</string>
+    <string name="location_missing">स्थान ज़रूरी है: GPS चालू करें</string>
+    <string name="location_refresh">फिर से खोजें</string>
+    <string name="add_photo">फ़ोटो जोड़ें</string>
+    <string name="photo_added">फ़ोटो जुड़ गई (हटाने के लिए टैप करें)</string>
+    <string name="voice_record">आवाज़ संदेश रिकॉर्ड करें</string>
+    <string name="voice_stop">रिकॉर्डिंग रोकें</string>
+    <string name="voice_added">आवाज़ संदेश जुड़ गया (हटाने के लिए टैप करें)</string>
+    <string name="note_optional">टिप्पणी (वैकल्पिक)</string>
+    <string name="send_report">रिपोर्ट भेजें</string>
+    <string name="saved_will_send">सहेज लिया गया। नेटवर्क न होने पर भी यह अपने आप भेज दी जाएगी।</string>
+    <string name="my_reports">मेरी रिपोर्टें</string>
+    <string name="status_waiting">नेटवर्क का इंतज़ार है। अपने आप भेजी जाएगी</string>
+    <string name="status_sent">भेज दी गई ✓</string>
+    <string name="status_sent_media_pending">भेज दी गई ✓ · मीडिया अपलोड %1$d/%2$d</string>
+    <string name="status_rejected">स्वीकार नहीं हुई। कृपया फिर से रिपोर्ट करें</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only additions, merged over the main manifest.
+     Android 17 local-network protection blocks apps from private-range
+     addresses (the emulator's host alias 10.0.2.2, LAN test servers) unless
+     this runtime permission is granted. Release builds talk to a public HTTPS
+     host and never request it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tamil. Draft translation: needs review by a native speaker before the pilot. -->
+<resources>
+    <string name="app_name">சாகர்சேது</string>
+    <string name="what_do_you_see">நீங்கள் என்ன பார்க்கிறீர்கள்?</string>
+    <string name="hazard_abnormal_waves">அசாதாரண அலைகள்</string>
+    <string name="hazard_coastal_flooding">கடலோர வெள்ளம்</string>
+    <string name="hazard_erosion">கடலோர அரிப்பு</string>
+    <string name="hazard_unusual_sea">கடலின் அசாதாரண நடத்தை</string>
+    <string name="hazard_other">வேறு ஏதாவது</string>
+    <string name="how_serious">இது எவ்வளவு தீவிரமானது?</string>
+    <string name="severity_1">சிறியது</string>
+    <string name="severity_2">மிதமானது</string>
+    <string name="severity_3">தீவிரமானது</string>
+    <string name="severity_4">உயிருக்கு ஆபத்து</string>
+    <string name="location_ok">இருப்பிடம் கிடைத்தது (±%1$d மீ)</string>
+    <string name="location_searching">உங்கள் இருப்பிடம் தேடப்படுகிறது…</string>
+    <string name="location_missing">இருப்பிடம் தேவை: GPS-ஐ இயக்கவும்</string>
+    <string name="location_refresh">மீண்டும் தேடு</string>
+    <string name="add_photo">புகைப்படம் சேர்</string>
+    <string name="photo_added">புகைப்படம் சேர்க்கப்பட்டது (நீக்க தட்டவும்)</string>
+    <string name="voice_record">குரல் குறிப்பு பதிவு செய்</string>
+    <string name="voice_stop">பதிவை நிறுத்து</string>
+    <string name="voice_added">குரல் குறிப்பு சேர்க்கப்பட்டது (நீக்க தட்டவும்)</string>
+    <string name="note_optional">குறிப்பு (விருப்பத்தேர்வு)</string>
+    <string name="send_report">அறிக்கையை அனுப்பு</string>
+    <string name="saved_will_send">சேமிக்கப்பட்டது. இப்போது இணையம் இல்லாவிட்டாலும் தானாக அனுப்பப்படும்.</string>
+    <string name="my_reports">என் அறிக்கைகள்</string>
+    <string name="status_waiting">நெட்வொர்க்குக்காக காத்திருக்கிறது. தானாக அனுப்பப்படும்</string>
+    <string name="status_sent">அனுப்பப்பட்டது ✓</string>
+    <string name="status_sent_media_pending">அனுப்பப்பட்டது ✓ · ஊடகம் பதிவேற்றம் %1$d/%2$d</string>
+    <string name="status_rejected">ஏற்கப்படவில்லை. மீண்டும் அறிக்கை செய்யவும்</string>
+</resources>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SagarSetu</string>
+    <string name="what_do_you_see">What do you see?</string>
+    <string name="hazard_abnormal_waves">Abnormal waves</string>
+    <string name="hazard_coastal_flooding">Coastal flooding</string>
+    <string name="hazard_erosion">Coastal erosion</string>
+    <string name="hazard_unusual_sea">Unusual sea behaviour</string>
+    <string name="hazard_other">Something else</string>
+    <string name="how_serious">How serious is it?</string>
+    <string name="severity_1">Minor</string>
+    <string name="severity_2">Moderate</string>
+    <string name="severity_3">Severe</string>
+    <string name="severity_4">Danger to life</string>
+    <string name="location_ok">Location found (±%1$d m)</string>
+    <string name="location_searching">Finding your location…</string>
+    <string name="location_missing">Location needed: turn on GPS</string>
+    <string name="location_refresh">Refresh</string>
+    <string name="add_photo">Add photo</string>
+    <string name="photo_added">Photo added (tap to remove)</string>
+    <string name="voice_record">Record voice note</string>
+    <string name="voice_stop">Stop recording</string>
+    <string name="voice_added">Voice note added (tap to remove)</string>
+    <string name="note_optional">Note (optional)</string>
+    <string name="send_report">Send report</string>
+    <string name="saved_will_send">Saved. It will be sent automatically, even if you are offline now.</string>
+    <string name="my_reports">My reports</string>
+    <string name="status_waiting">Waiting for network. Will send automatically</string>
+    <string name="status_sent">Sent ✓</string>
+    <string name="status_sent_media_pending">Sent ✓ · uploading media %1$d/%2$d</string>
+    <string name="status_rejected">Not accepted. Please report again</string>
+</resources>

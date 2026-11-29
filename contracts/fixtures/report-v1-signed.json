@@ -1,0 +1,11 @@
+{
+  "device_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFY5QOygOUsF9Yaw2bM/A7/opgB8Rplv6BqCpCxny62VsGB1Em4Fpzfpe7Y7NOGsmYiYGtdxX5nK6ihqIOTlr5A==",
+  "device_id": "4876d238fbef7a60eabd46173375af6e",
+  "body": "{\"v\":1,\"id\":\"019ad2e4-7b10-7c3e-9a41-5f0c2b8d1e6a\",\"device_key\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFY5QOygOUsF9Yaw2bM/A7/opgB8Rplv6BqCpCxny62VsGB1Em4Fpzfpe7Y7NOGsmYiYGtdxX5nK6ihqIOTlr5A==\",\"hazard\":\"abnormal_waves\",\"severity\":3,\"lat\":13.0827,\"lon\":80.2707,\"accuracy_m\":12.5,\"observed_at\":\"2026-11-29T06:30:00Z\",\"note\":\"அலைகள் வழக்கத்தை விட உயரமாக உள்ளன\",\"lang\":\"ta\",\"media\":[{\"id\":\"019ad2e4-7b10-7c3e-9a41-5f0c2b8d1e6b\",\"kind\":\"photo\"}],\"app_version\":\"fixture\"}",
+  "signature": "MEQCIGj4P9r9rqFIhFz8hIkW+WZ0JY/uTXTFtVmmhS+0fZOjAiAjBBoQWndt7CKz2sMl67F/7hnAotS2Xu+ny1e2bjarOA==",
+  "media_id": "019ad2e4-7b10-7c3e-9a41-5f0c2b8d1e6b",
+  "media_kind": "photo",
+  "media_size": 204800,
+  "media_signing_string": "sagarsetu-media-v1\n019ad2e4-7b10-7c3e-9a41-5f0c2b8d1e6b\n019ad2e4-7b10-7c3e-9a41-5f0c2b8d1e6a\nphoto\n204800",
+  "media_signature": "MEYCIQC2wtlAyZkAUk+vmzTSkJm45PneVgLk9Px9DIQ4046SZQIhAJzKcgExwHoGrjL8pbGnm/wCZuW8O8U6uWIdULrm/gh/"
+}

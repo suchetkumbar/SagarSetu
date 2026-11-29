@@ -4,7 +4,7 @@
 
 Built for Smart India Hackathon problem SIH25039 (INCOIS, Ministry of Earth Sciences) as a DevOps/SRE portfolio project. The platform is designed for the moment traffic peaks: during a cyclone, while networks and infrastructure are failing.
 
-> **Status: Phase 1 in progress.** The backend core loop works end to end: a signed report is accepted, durably queued and stored exactly once, however many times the phone retries, and its media uploads resumably. The Android app is next; then moderation, cloud deployment, CI/CD, observability, and load and chaos testing.
+> **Status: Phase 1 complete.** The offline-first core loop works end to end: a report made on an Android phone in airplane mode is delivered automatically when connectivity returns, signed, durably queued and stored exactly once, with its photo uploaded resumably. Next: moderation, clustering and alerts; then cloud deployment, CI/CD, observability, and load and chaos testing.
 
 ## Architecture
 
@@ -36,7 +36,7 @@ Key design choices:
 | Layer | Choice |
 |---|---|
 | Backend services | Go 1.27, one module, distroless images |
-| Mobile | Kotlin, Jetpack Compose, Room, WorkManager (from Phase 1) |
+| Mobile | Kotlin, Jetpack Compose, Room (outbox), WorkManager (sync), Android Keystore (signing), OkHttp (tus client); minSdk 26, 1.5 MB APK |
 | Queue | NATS JetStream 2.15 |
 | Database | PostgreSQL 18 + PostGIS 3.7 on CloudNativePG |
 | Object storage | Garage 2.6 (S3-compatible) |
@@ -49,7 +49,7 @@ Key design choices:
 
 ## Run it locally
 
-**Prerequisites:** Docker (Docker Desktop, Rancher Desktop or a Linux Docker engine) with at least 6 GB of memory for its VM, plus [k3d](https://k3d.io), kubectl, [Helm](https://helm.sh) 3.15+ or 4, [Tilt](https://tilt.dev), [Task](https://taskfile.dev) and [Go](https://go.dev) 1.27.
+**Prerequisites:** Docker (Docker Desktop, Rancher Desktop or a Linux Docker engine) with at least 6 GB of memory for its VM, plus [k3d](https://k3d.io), kubectl, [Helm](https://helm.sh) 3.15+ or 4, [Tilt](https://tilt.dev), [Task](https://taskfile.dev) and [Go](https://go.dev) 1.27. For the app: JDK 17 and the Android SDK (API 37), plus an emulator or a USB-connected phone.
 
 ```sh
 task doctor   # check the toolchain
@@ -68,12 +68,16 @@ task up       # create the cluster, deploy everything, run the acceptance check
 | `task lint` | `go vet`, golangci-lint and Helm chart lint |
 | `task images` | Build every image for linux/amd64 and linux/arm64 |
 | `task down` | Delete the local cluster |
+| `task android:build` | Build the debug and release APKs |
+| `task android:test` | Android JVM tests (outbox, sync, tus resume, cross-language contract) |
+| `task android:e2e` | On a running emulator or device: the airplane-mode acceptance test, then a database check |
 
-While `task dev` runs, these are port-forwarded: the API on http://localhost:8090, the moderation console on http://localhost:8088, and Keycloak on http://localhost:8180.
+While `task dev` runs, these are port-forwarded: the API on http://localhost:8090, tusd on http://localhost:1080, the moderation console on http://localhost:8088, and Keycloak on http://localhost:8180.
 
 ## Repository layout
 
 ```
+android/         Kotlin reporter app (offline outbox, signed reports, resumable uploads)
 services/        Go services: api, ingest-worker, media-worker, cluster-worker, alerts, moderation-web
 pkg/             shared Go packages: report format + signing, intake, streams, consumers, db, client, runtime
 tools/           smoke test, migrations, Garage bootstrap, local secret generator
@@ -89,7 +93,7 @@ Taskfile.yml     every common command
 ## Roadmap
 
 1. **Foundations.** Local platform, health checks, multi-arch builds *(done)*
-2. **Offline-first report loop.** Signed payloads, idempotent intake, resumable media *(backend done)*; Android outbox and sync *(in progress)*
+2. **Offline-first report loop.** Android outbox and sync, signed payloads, idempotent intake, resumable media *(done)*
 3. Moderation, spatio-temporal clustering, area-targeted alerts
 4. Cloud platform on Oracle ARM: OpenTofu, k3s, Argo CD GitOps, Kyverno, signed images
 5. CI/CD and mobile delivery: SBOMs, scans, attestations, canary with automatic rollback, Maestro

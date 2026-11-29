@@ -9,6 +9,8 @@ vars:
   NS: sagarsetu
   CNPG_CHART_VERSION: 0.29.2 # operator 1.30.2
   GOLANGCI_VERSION: v2.15.0
+  # Task's shell can't run the gradlew shell script on Windows; use the .bat there.
+  GRADLEW: '{{if eq OS "windows"}}"{{fromSlash .ROOT_DIR}}\android\gradlew.bat"{{else}}./gradlew{{end}}'
 
 tasks:
   default:
@@ -123,6 +125,46 @@ tasks:
     cmds:
       - for: [api, ingest-worker, media-worker, cluster-worker, alerts, moderation-web]
         cmd: helm lint deploy/helm/sagarsetu-service -f deploy/helm/values/{{.ITEM}}.yaml --strict
+
+  android:build:
+    desc: Build the debug and release APKs
+    dir: android
+    cmds:
+      - "{{.GRADLEW}} assembleDebug assembleRelease --console=plain"
+
+  android:test:
+    desc: Android JVM unit tests (outbox, sync, tus resume, Go/Kotlin contract)
+    dir: android
+    cmds:
+      - "{{.GRADLEW}} testDebugUnitTest --console=plain"
+
+  android:e2e:
+    desc: >-
+      Phase 1 acceptance on a running emulator or device: a report made in airplane
+      mode is delivered once connectivity returns, and exactly one row exists.
+      Needs `task dev` running in another terminal (port-forwards 8090 and 1080).
+    vars:
+      MARKER: e2e-{{now | unixEpoch}}
+    cmds:
+      - task: e2e:device
+        vars: {MARKER: "{{.MARKER}}"}
+      - task: e2e:verify
+        vars: {MARKER: "{{.MARKER}}"}
+
+  e2e:device:
+    internal: true
+    dir: android
+    cmds:
+      - '{{.GRADLEW}} connectedDebugAndroidTest --console=plain "-Pandroid.testInstrumentationRunnerArguments.e2eMarker={{.MARKER}}"'
+
+  e2e:verify:
+    internal: true
+    cmds:
+      - >-
+        n=$(kubectl --context {{.KCTX}} -n {{.NS}} exec pg-1 -c postgres --
+        psql -d sagarsetu -tAc "SELECT count(*) || '/' || (SELECT count(*) FROM media m JOIN reports r2 ON r2.id = m.report_id WHERE r2.note = '{{.MARKER}}') FROM reports WHERE note = '{{.MARKER}}'");
+        echo "reports/media for {{.MARKER}}: $n";
+        test "$n" = "1/1"
 
   images:
     desc: Build every image for linux/amd64 and linux/arm64 (no push), to prove multi-arch
