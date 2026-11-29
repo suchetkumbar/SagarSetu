@@ -1,0 +1,43 @@
+# Phase 0 acceptance test (tools/smoke). Suspended CronJob used as a template:
+# `task smoke` runs it with `kubectl create job --from=cronjob/smoke`.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: smoke
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: smoke, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  suspend: true
+  schedule: "0 0 1 1 *"
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: smoke}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: smoke
+              image: sagarsetu/smoke
+              env:
+                - {name: SMOKE_TIMEOUT, value: "3m"}
+                - name: DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: pg-app, key: uri}}
+                - {name: S3_ENDPOINT, value: "http://garage:3900"}
+                - {name: S3_BUCKET, value: media}
+                - {name: AWS_REGION, value: garage}
+              envFrom:
+                - secretRef: {name: s3-credentials}
+              resources:
+                requests: {cpu: 10m, memory: 16Mi}
+                limits: {memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}

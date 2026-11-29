@@ -1,0 +1,73 @@
+# tusd: resumable uploads (tus protocol) straight into Garage.
+# Phase 0: upload path only. Phase 1 adds pre-create hooks to `api` that check
+# a device signature and report ID before any byte is stored.
+apiVersion: v1
+kind: Service
+metadata:
+  name: tusd
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: tusd, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  selector: {app.kubernetes.io/name: tusd}
+  ports:
+    - {name: http, port: 1080, targetPort: 1080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tusd
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: tusd, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: tusd}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: tusd, app.kubernetes.io/part-of: sagarsetu}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "1080"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: tusd
+          image: tusproject/tusd:v2.10.4
+          args:
+            - -host=0.0.0.0
+            - -port=1080
+            - -base-path=/files/
+            - -s3-bucket=media-incoming
+            - -s3-endpoint=http://garage:3900
+            - -max-size=52428800 # 50 MiB; the app compresses media before upload
+            - -disable-download # media is served only after processing, never raw
+            - -expose-metrics=true
+          env:
+            - {name: AWS_REGION, value: garage}
+          envFrom:
+            - secretRef: {name: s3-credentials}
+          ports:
+            - {name: http, containerPort: 1080}
+          readinessProbe:
+            httpGet: {path: /metrics, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /metrics, port: http}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}

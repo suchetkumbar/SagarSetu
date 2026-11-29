@@ -1,0 +1,142 @@
+# Garage S3-compatible object storage, single node.
+# Secrets (RPC secret, admin and metrics tokens) come from environment
+# variables that Garage reads natively; this ConfigMap holds nothing secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: garage-config
+  namespace: sagarsetu
+data:
+  garage.toml: |
+    metadata_dir = "/var/lib/garage/meta"
+    data_dir = "/var/lib/garage/data"
+    db_engine = "lmdb"
+    replication_factor = 1
+    rpc_bind_addr = "0.0.0.0:3901"
+    rpc_public_addr = "127.0.0.1:3901"
+    compression_level = 1
+
+    [s3_api]
+    s3_region = "garage"
+    api_bind_addr = "0.0.0.0:3900"
+
+    [admin]
+    api_bind_addr = "0.0.0.0:3903"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: garage
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: garage, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  selector: {app.kubernetes.io/name: garage}
+  ports:
+    - {name: s3, port: 3900, targetPort: 3900}
+    - {name: admin, port: 3903, targetPort: 3903}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: garage
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: garage, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  serviceName: garage
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: garage}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: garage, app.kubernetes.io/part-of: sagarsetu}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3903"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: garage
+          image: dxflrs/garage:v2.6.0
+          command: ["/garage", "server"] # image has no ENTRYPOINT
+          envFrom:
+            - secretRef: {name: garage-secrets}
+          ports:
+            - {name: s3, containerPort: 3900}
+            - {name: rpc, containerPort: 3901}
+            - {name: admin, containerPort: 3903}
+          # /health returns 503 until a layout is applied, and the bootstrap
+          # Job needs this pod reachable to apply one. Probes therefore use
+          # TCP; the smoke test checks /health itself.
+          readinessProbe:
+            tcpSocket: {port: 3903}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 3903}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/garage.toml, subPath: garage.toml}
+            - {name: data, mountPath: /var/lib/garage}
+      volumes:
+        - name: config
+          configMap: {name: garage-config}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+# Idempotent bootstrap: layout, buckets and the service access key
+# (tools/garage-bootstrap). Safe to rerun on every deploy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: garage-bootstrap
+  namespace: sagarsetu
+  labels: {app.kubernetes.io/name: garage-bootstrap, app.kubernetes.io/part-of: sagarsetu}
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: garage-bootstrap}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bootstrap
+          image: sagarsetu/garage-bootstrap
+          env:
+            - {name: GARAGE_ADMIN_URL, value: "http://garage:3903"}
+            - {name: GARAGE_BUCKETS, value: "media-incoming,media"}
+            - {name: GARAGE_CAPACITY, value: "4G"}
+            - {name: GARAGE_KEY_NAME, value: sagarsetu-services}
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom: {secretKeyRef: {name: garage-secrets, key: GARAGE_ADMIN_TOKEN}}
+          envFrom:
+            - secretRef: {name: s3-credentials}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}

@@ -1,0 +1,39 @@
+# Personal reference docs (ADRs, architecture notes, CLAUDE.md) stay local.
+/docs/
+
+# Build output
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Tilt
+/tilt_modules/
+/deploy/local/.generated/
+.tiltbuild/
+
+# Secrets and local config (never commit)
+.env
+.env.*
+*.agekey
+age.key
+keys.txt
+*.kubeconfig
+kubeconfig*
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Android (from Phase 1)
+/android/.gradle/
+/android/**/build/
+/android/local.properties
+/android/.kotlin/
+*.keystore
+*.jks

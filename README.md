@@ -1,0 +1,101 @@
+# SagarSetu
+
+**Crowdsourced ocean-hazard reporting for India's coast.** A return channel to the national warning system: fishermen and coastal residents report what they see (abnormal waves, coastal flooding, erosion, unusual sea behaviour) from an offline-first Android app. Officials get a de-duplicated hotspot map, verify incidents, and push alerts back to phones in the affected area.
+
+Built for Smart India Hackathon problem SIH25039 (INCOIS, Ministry of Earth Sciences) as a DevOps/SRE portfolio project. The platform is designed for the moment traffic peaks: during a cyclone, while networks and infrastructure are failing.
+
+> **Status: Phase 0, foundations.** The local platform runs end to end with health checks. The report flow, Android app, moderation, cloud deployment, CI/CD, observability, load and chaos testing arrive in later phases.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  App[Android app<br/>offline outbox, signed reports] -->|metadata| API[api]
+  App -->|media, tus resumable| TUS[tusd]
+  API -->|ack after durable enqueue| JS[(NATS JetStream<br/>priority lanes)]
+  TUS --> S3[(Garage S3)]
+  JS --> ING[ingest-worker] --> PG[(PostgreSQL + PostGIS)]
+  JS --> MED[media-worker] --> S3
+  JS --> CLU[cluster-worker<br/>incidents + hotspots] --> PG
+  MOD[moderation-web] --> PG
+  MOD --> KC[Keycloak]
+  PG --> MAR[Martin<br/>vector tiles] --> MOD
+  MOD -->|verified incident| ALR[alerts] -->|push| App
+```
+
+Key design choices:
+- **Queue before database.** The API acknowledges a report only once it is durably in JetStream, and its readiness never depends on PostgreSQL. A slow or failing database delays processing, not acceptance.
+- **Priority lanes.** Safety metadata, media, clustering and alerts use separate streams with separate limits. Under load, media processing is shed first and safety reports last.
+- **Idempotent end to end.** Report IDs are generated on the phone, so retries over flaky 2G collapse to one record.
+- **Privacy by design.** Pseudonymous reporters identified by a device keypair, no PII or precise location in logs, EXIF stripped, and precise coordinates kept only as long as needed.
+- **Small and free.** Everything is open source or a genuine free tier, sized to run on a 2 OCPU / 12 GB ARM VM. Every image is multi-arch (amd64 + arm64). Build, supply chain and edge run on free tiers for public repos, so the VM's memory stays for the product.
+- **No long-lived secrets in CI.** Images will be signed keylessly through GitHub OIDC, and the cluster pulls its desired state from Git, so CI never holds cluster credentials.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Backend services | Go 1.27, one module, distroless images |
+| Mobile | Kotlin, Jetpack Compose, Room, WorkManager (from Phase 1) |
+| Queue | NATS JetStream 2.15 |
+| Database | PostgreSQL 18 + PostGIS 3.7 on CloudNativePG |
+| Object storage | Garage 2.6 (S3-compatible) |
+| Uploads | tusd 2.10 (tus resumable protocol) |
+| Map tiles | Martin 1.16 |
+| Moderator auth | Keycloak 26 (OIDC) |
+| Local platform | k3d (k3s), Tilt, Helm, Task |
+| Delivery (planned) | GitHub Actions (amd64 + native arm64 runners), GHCR, Cosign keyless signing (Sigstore), SLSA provenance attestations, Syft, Trivy, Semgrep, CodeQL, Gitleaks, Renovate, OpenSSF Scorecard, Argo CD |
+| Edge (planned) | Cloudflare free tier: DNS, Pages (lite map), Workers (failover watchdog), Tunnel |
+
+## Run it locally
+
+**Prerequisites:** Docker (Docker Desktop, Rancher Desktop or a Linux Docker engine) with at least 6 GB of memory for its VM, plus [k3d](https://k3d.io), kubectl, [Helm](https://helm.sh) 3.15+ or 4, [Tilt](https://tilt.dev), [Task](https://taskfile.dev) and [Go](https://go.dev) 1.27.
+
+```sh
+task doctor   # check the toolchain
+task up       # create the cluster, deploy everything, run the acceptance check
+```
+
+`task up` creates a local k3d cluster with its own registry, installs the CloudNativePG operator, builds every service image, deploys the stack in dependency order, and finishes by running an in-cluster smoke test. The smoke test checks every service's readiness, PostGIS, an S3 round trip, a real tus upload, NATS JetStream, Martin and Keycloak. Credentials are generated randomly per machine on first run; nothing secret is committed.
+
+| Command | What it does |
+|---|---|
+| `task dev` | Same stack with Tilt's live UI at http://localhost:10350 and rebuild-on-save |
+| `task smoke` | Re-run the acceptance check |
+| `task status` | Pods and database cluster state |
+| `task test` | Unit tests |
+| `task test:integration` | Integration tests against real PostGIS, NATS and Garage containers (Testcontainers) |
+| `task lint` | `go vet`, golangci-lint and Helm chart lint |
+| `task images` | Build every image for linux/amd64 and linux/arm64 |
+| `task down` | Delete the local cluster |
+
+While `task dev` runs, these are port-forwarded: the API on http://localhost:8081, the moderation console on http://localhost:8088, and Keycloak on http://localhost:8180.
+
+## Repository layout
+
+```
+services/        Go services: api, ingest-worker, media-worker, cluster-worker, alerts, moderation-web
+pkg/             shared Go packages: service runtime, health, logging (PII redaction), deps, telemetry
+tools/           smoke test, Garage bootstrap, local secret generator
+deploy/helm/     one generic service chart (schema-enforced limits) + per-service values
+deploy/local/    k3d cluster config and local platform manifests
+Dockerfile       one multi-arch build for every Go binary
+Tiltfile         local dev orchestration
+Taskfile.yml     every common command
+```
+
+## Roadmap
+
+1. **Foundations.** Local platform, health checks, multi-arch builds *(current)*
+2. Offline-first report loop: Android outbox, signed payloads, resumable media, proven idempotency
+3. Moderation, spatio-temporal clustering, area-targeted alerts
+4. Cloud platform on Oracle ARM: OpenTofu, k3s, Argo CD GitOps, Kyverno, signed images
+5. CI/CD and mobile delivery: SBOMs, scans, attestations, canary with automatic rollback, Maestro
+6. Observability and SLOs: traces from tap to map, burn-rate alerts, runbooks
+7. Surviving the surge: k6 cyclone-surge profile, KEDA autoscaling, load shedding
+8. Chaos engineering, disaster recovery, and a game-day postmortem
+9. Security hardening and pilot readiness
+
+## License
+
+[Apache-2.0](LICENSE)

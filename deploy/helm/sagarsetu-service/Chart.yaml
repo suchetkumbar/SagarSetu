@@ -1,0 +1,9 @@
+apiVersion: v2
+name: sagarsetu-service
+description: >-
+  Generic chart for every SagarSetu Go service. Each service supplies only a
+  values file (deploy/helm/values/<service>.yaml), so probes, security context,
+  resource limits and metrics annotations stay consistent across services.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,39 @@
+# NATS JetStream, official chart (nats-io/k8s), version pinned in the Tiltfile.
+# Single replica locally, so JetStream streams run with one replica (R1).
+config:
+  cluster:
+    enabled: false
+  jetstream:
+    enabled: true
+    fileStore:
+      enabled: true
+      dir: /data
+      maxSize: 1Gi
+      pvc:
+        enabled: true
+        size: 2Gi
+    memoryStore:
+      enabled: false
+    merge:
+      # fsync every write. With one replica there is no peer copy, so
+      # "acknowledged" has to mean "on disk". Throughput cost is measured in Phase 6.
+      sync_interval: always
+  monitor:
+    enabled: true
+    port: 8222
+container:
+  image:
+    tag: 2.15.3-alpine
+  merge:
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+reloader:
+  enabled: false
+natsBox:
+  enabled: false
+promExporter:
+  enabled: false

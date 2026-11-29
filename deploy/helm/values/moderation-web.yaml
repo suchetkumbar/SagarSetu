@@ -1,0 +1,26 @@
+image:
+  repository: sagarsetu/moderation-web
+
+env:
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: pg-app
+        key: uri
+  - name: OIDC_ISSUER_URL
+    value: http://keycloak:8080/realms/sagarsetu
+  - name: OIDC_CLIENT_ID
+    value: moderation-web
+envFrom:
+  - secretRef:
+      name: moderation-web-oidc
+
+# Sizing: Phase 0 stubs idle
+# at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU
+# limit on purpose: CFS throttling hurts tail latency; memory is the hard cap.
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 96Mi

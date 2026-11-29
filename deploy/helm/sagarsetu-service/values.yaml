@@ -1,0 +1,48 @@
+# -- Image. Tilt and CI override repository/tag.
+image:
+  repository: sagarsetu/service
+  tag: ""
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+# -- HTTP port serving the app plus /healthz, /readyz and /metrics.
+port: 8080
+
+# -- Extra environment, as a Kubernetes EnvVar list.
+env: []
+# -- envFrom sources (Secrets / ConfigMaps).
+envFrom: []
+
+# -- Required: the values schema rejects a release without requests and limits.
+resources: {}
+
+probes:
+  liveness:
+    path: /healthz
+    periodSeconds: 10
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    periodSeconds: 5
+    failureThreshold: 2
+  startup:
+    path: /healthz
+    periodSeconds: 2
+    failureThreshold: 30
+
+# -- Must exceed SHUTDOWN_DELAY + 15s HTTP drain (see pkg/service).
+terminationGracePeriodSeconds: 30
+
+service:
+  enabled: true
+  port: 8080
+
+serviceAccount:
+  create: true
+  automountToken: false
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

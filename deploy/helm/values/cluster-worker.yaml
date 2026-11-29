@@ -1,0 +1,21 @@
+image:
+  repository: sagarsetu/cluster-worker
+
+env:
+  - name: NATS_URL
+    value: nats://nats:4222
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: pg-app
+        key: uri
+
+# Sizing: Phase 0 stubs idle
+# at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU
+# limit on purpose: CFS throttling hurts tail latency; memory is the hard cap.
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

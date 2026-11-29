@@ -1,0 +1,131 @@
+# Common commands. Install Task from https://taskfile.dev (cross-platform; no make on Windows).
+#   task            list tasks
+#   task up         one command: cluster + operators + full stack + smoke test
+version: "3"
+
+vars:
+  CLUSTER: sagarsetu
+  KCTX: k3d-sagarsetu
+  NS: sagarsetu
+  CNPG_CHART_VERSION: 0.29.2 # operator 1.30.2
+  GOLANGCI_VERSION: v2.15.0
+
+tasks:
+  default:
+    cmds: [task --list]
+    silent: true
+
+  doctor:
+    desc: Check that the local toolchain is installed
+    cmds:
+      - docker version --format "docker {{`{{.Server.Version}}`}}"
+      - docker info --format "docker VM memory {{`{{.MemTotal}}`}} bytes"
+      - k3d version
+      - kubectl version --client
+      - helm version --short
+      - tilt version
+      - go version
+      - echo "all tools found (recommend >= 6 GB memory for the Docker VM)"
+
+  secrets:
+    desc: Generate local-only random credentials (gitignored)
+    cmds: [go run ./tools/devsecrets]
+    status: [test -f deploy/local/.generated/secrets.yaml]
+
+  cluster:create:
+    desc: Create the local k3d cluster and registry
+    cmds: [k3d cluster create --config deploy/local/k3d.yaml --wait]
+    status:
+      - k3d cluster get {{.CLUSTER}}
+
+  operators:
+    desc: Install operators that the stack depends on (CloudNativePG)
+    cmds:
+      - >-
+        helm upgrade --install cnpg cloudnative-pg
+        --repo https://cloudnative-pg.github.io/charts
+        --version {{.CNPG_CHART_VERSION}}
+        --namespace cnpg-system --create-namespace
+        --kube-context {{.KCTX}}
+        --set resources.requests.cpu=20m
+        --set resources.requests.memory=64Mi
+        --set resources.limits.memory=256Mi
+        --wait --timeout 5m
+
+  namespace:
+    desc: Create the application namespace (before Tilt, so nothing races it)
+    cmds:
+      - kubectl --context {{.KCTX}} apply -f deploy/local/infra/namespace.yaml
+
+  up:
+    desc: Bring up the whole local stack and run the smoke test (non-interactive)
+    cmds:
+      - task: secrets
+      - task: cluster:create
+      - task: operators
+      - task: namespace
+      - tilt ci --context {{.KCTX}} --timeout 20m
+
+  dev:
+    desc: Same as up, with Tilt's live UI (http://localhost:10350)
+    cmds:
+      - task: secrets
+      - task: cluster:create
+      - task: operators
+      - task: namespace
+      - tilt up --context {{.KCTX}}
+
+  smoke:
+    desc: Run the in-cluster acceptance check against every component
+    cmds:
+      - kubectl --context {{.KCTX}} -n {{.NS}} delete job smoke-run --ignore-not-found --wait=true
+      - kubectl --context {{.KCTX}} -n {{.NS}} create job smoke-run --from=cronjob/smoke
+      - kubectl --context {{.KCTX}} -n {{.NS}} logs -f job/smoke-run --pod-running-timeout=3m
+      - kubectl --context {{.KCTX}} -n {{.NS}} wait --for=condition=complete job/smoke-run --timeout=20s
+
+  status:
+    desc: Show pods and their readiness
+    cmds:
+      - kubectl --context {{.KCTX}} -n {{.NS}} get pods -o wide
+      - kubectl --context {{.KCTX}} -n {{.NS}} get cluster.postgresql.cnpg.io
+
+  down:
+    desc: Delete the local cluster and registry (data is discarded)
+    cmds:
+      - k3d cluster delete {{.CLUSTER}}
+
+  build:
+    desc: Compile every Go binary
+    cmds: [go build ./...]
+
+  test:
+    desc: Unit tests
+    cmds: [go test -race -count=1 ./...]
+
+  test:integration:
+    desc: Integration tests against real containers (Testcontainers; needs Docker)
+    cmds: [go test -tags integration -count=1 -timeout 15m ./...]
+
+  fmt:
+    desc: Format Go code
+    cmds: [go fmt ./...]
+
+  lint:
+    desc: go vet, golangci-lint (in Docker) and Helm chart lint
+    cmds:
+      - go vet ./...
+      - go vet -tags integration ./...
+      - docker run --rm -v "{{.ROOT_DIR}}:/src" -w /src golangci/golangci-lint:{{.GOLANGCI_VERSION}} golangci-lint run ./...
+      - task: helm:lint
+
+  helm:lint:
+    desc: Lint and render the service chart with every service's values
+    cmds:
+      - for: [api, ingest-worker, media-worker, cluster-worker, alerts, moderation-web]
+        cmd: helm lint deploy/helm/sagarsetu-service -f deploy/helm/values/{{.ITEM}}.yaml --strict
+
+  images:
+    desc: Build every image for linux/amd64 and linux/arm64 (no push), to prove multi-arch
+    cmds:
+      - for: [services/api, services/ingest-worker, services/media-worker, services/cluster-worker, services/alerts, services/moderation-web, tools/garage-bootstrap, tools/smoke]
+        cmd: docker buildx build --platform linux/amd64,linux/arm64 --build-arg CMD={{.ITEM}} -t sagarsetu/check:multiarch .

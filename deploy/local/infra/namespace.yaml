@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sagarsetu
+  labels:
+    app.kubernetes.io/part-of: sagarsetu
+    # Pod Security Admission. Our own workloads already meet "restricted";
+    # enforce baseline and warn on restricted until Kyverno takes over (Phase 3).
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

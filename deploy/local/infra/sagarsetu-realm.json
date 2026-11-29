@@ -1,0 +1,56 @@
+{
+  "realm": "sagarsetu",
+  "displayName": "SagarSetu Moderation",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "passwordPolicy": "length(12) and notUsername",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      { "name": "moderator", "description": "Review incidents, verify or reject, issue alerts" },
+      { "name": "admin", "description": "Manage moderators and verified-reporter codes" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "moderation-web",
+      "name": "SagarSetu moderation console",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${MODERATION_WEB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8088/*"],
+      "webOrigins": ["http://localhost:8088"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8088/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "moderator.dev",
+      "enabled": true,
+      "email": "moderator.dev@example.invalid",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Moderator",
+      "credentials": [
+        { "type": "password", "value": "${DEV_MODERATOR_PASSWORD}", "temporary": false }
+      ],
+      "realmRoles": ["moderator"]
+    }
+  ]
+}

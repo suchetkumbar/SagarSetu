@@ -1,0 +1,30 @@
+image:
+  repository: sagarsetu/media-worker
+
+env:
+  - name: NATS_URL
+    value: nats://nats:4222
+  - name: DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: pg-app
+        key: uri
+  - name: S3_ENDPOINT
+    value: http://garage:3900
+  - name: S3_BUCKET
+    value: media-incoming
+  - name: AWS_REGION
+    value: garage
+envFrom:
+  - secretRef:
+      name: s3-credentials
+
+# Sizing: Phase 0 stubs idle
+# at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU
+# limit on purpose: CFS throttling hurts tail latency; memory is the hard cap.
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 256Mi

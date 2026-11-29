@@ -1,0 +1,9 @@
+# Default Gitleaks rules. The only exclusion is the per-machine dev-secret
+# output, which is gitignored and never committed (tools/devsecrets), so
+# `gitleaks dir` on a working tree matches what CI sees in git history.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Gitignored, machine-generated local dev credentials"
+paths = ['''deploy/local/\.generated/''']

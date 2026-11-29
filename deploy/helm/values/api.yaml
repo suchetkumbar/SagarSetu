@@ -1,0 +1,16 @@
+image:
+  repository: sagarsetu/api
+
+env:
+  - name: NATS_URL
+    value: nats://nats:4222
+
+# Sizing: Phase 0 stubs idle
+# at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU
+# limit on purpose: CFS throttling hurts tail latency; memory is the hard cap.
+resources:
+  requests:
+    cpu: 20m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

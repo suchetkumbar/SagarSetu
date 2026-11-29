@@ -1,0 +1,23 @@
+# Local cluster: one k3s server, no agents, with a local image registry that
+# Tilt detects automatically (via the local-registry-hosting ConfigMap).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: sagarsetu
+servers: 1
+agents: 0
+image: rancher/k3s:v1.35.5-k3s1
+registries:
+  create:
+    name: sagarsetu-registry.localhost
+    hostPort: "5005"
+options:
+  k3s:
+    extraArgs:
+      # Phase 0 needs no ingress. Phase 3 adds Gateway API via Traefik with
+      # its own pinned config, so the bundled Traefik is disabled here.
+      - arg: --disable=traefik
+        nodeFilters: ["server:*"]
+  kubeconfig:
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true
