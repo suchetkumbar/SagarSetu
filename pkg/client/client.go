@@ -102,6 +102,33 @@ func (c *Client) Submit(ctx context.Context, s *Signed) (*Response, error) {
 	return out, nil
 }
 
+// RegisterPush tells the API "send alerts for roughly this area to this
+// push token", signed by this device.
+func (c *Client) RegisterPush(ctx context.Context, token string, lat, lon float64, locale string) (int, error) {
+	body, err := json.Marshal(report.PushRegistration{
+		V: 1, DeviceKey: c.Signer.PublicKey(), PushToken: token, Lat: lat, Lon: lon,
+		Locale: locale, AppVersion: "go-client", SentAt: time.Now().UTC(),
+	})
+	if err != nil {
+		return 0, err
+	}
+	sig, err := c.Signer.Sign(body)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.APIURL+"/v1/devices/push", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set(report.SignatureHdr, sig)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
 // ErrUploadRejected is returned when tusd (via the API hook) refuses an upload.
 var ErrUploadRejected = errors.New("upload rejected")
 

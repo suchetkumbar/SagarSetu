@@ -7,20 +7,29 @@ env:
       secretKeyRef:
         name: pg-app
         key: uri
+  - name: NATS_URL
+    value: nats://nats:4222
+  # The browser reaches Keycloak at the public issuer; this pod fetches the
+  # discovery document in-cluster. Keycloak's dynamic backchannel serves
+  # in-cluster token/JWKS endpoints (see keycloak.yaml).
   - name: OIDC_ISSUER_URL
+    value: http://localhost:8180/realms/sagarsetu
+  - name: OIDC_DISCOVERY_URL
     value: http://keycloak:8080/realms/sagarsetu
   - name: OIDC_CLIENT_ID
     value: moderation-web
+  - name: PUBLIC_URL
+    value: http://localhost:8088
+  - name: MARTIN_URL
+    value: http://martin:3000
 envFrom:
   - secretRef:
-      name: moderation-web-oidc
+      name: moderation-web-oidc   # OIDC_CLIENT_SECRET, SESSION_KEY
 
-# Sizing: Phase 0 stubs idle
-# at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU
-# limit on purpose: CFS throttling hurts tail latency; memory is the hard cap.
+# Sizing: about 20 MiB idle plus ~1 MB of embedded assets (MapLibre).
 resources:
   requests:
     cpu: 10m
     memory: 32Mi
   limits:
-    memory: 96Mi
+    memory: 128Mi

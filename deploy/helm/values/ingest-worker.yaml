@@ -9,6 +9,9 @@ env:
       secretKeyRef:
         name: pg-app
         key: uri
+envFrom:
+  - secretRef:
+      name: push-token-key
 
 # Sizing: Phase 0 stubs idle
 # at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU

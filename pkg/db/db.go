@@ -79,12 +79,13 @@ func InsertReport(ctx context.Context, pool *pgxpool.Pool, r *report.Report, env
 			return fmt.Errorf("upsert device: %w", err)
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO reports (id, device_id, hazard_type, severity, location_precise, accuracy_m,
-			                     observed_at, received_at, note, lang, expected_media, app_version,
+			INSERT INTO reports (id, device_id, hazard_type, severity, location_precise, location_coarse,
+			                     accuracy_m, observed_at, received_at, note, lang, expected_media, app_version,
 			                     body_sha256, signature)
 			VALUES ($1, $2, $3, $4,
-			        ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography, $7,
-			        $8, $9, $10, $11, $12, $13, $14, $15)
+			        ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography,
+			        ST_SnapToGrid(ST_SetSRID(ST_MakePoint($5, $6), 4326), 0.01)::geography,
+			        $7, $8, $9, $10, $11, $12, $13, $14, $15)
 			ON CONFLICT (id) DO NOTHING`,
 			r.ID, deviceID, r.Hazard, r.Severity, r.Lon, r.Lat, r.AccuracyM,
 			r.ObservedAt, env.ReceivedAt, nullIfEmpty(r.Note), nullIfEmpty(r.Lang), len(r.Media),
@@ -113,6 +114,31 @@ func InsertMedia(ctx context.Context, pool *pgxpool.Pool, m *streams.MediaUpload
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign_key_violation
 			return false, ErrReportMissing
 		}
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// UpsertPushRegistration stores a device's sealed push token and coarse point.
+// Only a registration newer than the stored one wins (replays and
+// out-of-order redeliveries can't roll back), and revoked devices are never
+// updated.
+func UpsertPushRegistration(ctx context.Context, pool *pgxpool.Pool, deviceID string, publicKey, sealedToken []byte,
+	lat, lon float64, locale, appVersion string, sentAt time.Time) (bool, error) {
+	tag, err := pool.Exec(ctx, `
+		INSERT INTO devices (id, public_key, push_token_enc, coarse_point, locale, app_version, push_updated_at, last_seen_at)
+		VALUES ($1, $2, $3, ST_SnapToGrid(ST_SetSRID(ST_MakePoint($4, $5), 4326), 0.01)::geography, $6, $7, $8, $8)
+		ON CONFLICT (id) DO UPDATE SET
+		    push_token_enc  = EXCLUDED.push_token_enc,
+		    coarse_point    = EXCLUDED.coarse_point,
+		    locale          = COALESCE(EXCLUDED.locale, devices.locale),
+		    app_version     = COALESCE(EXCLUDED.app_version, devices.app_version),
+		    push_updated_at = EXCLUDED.push_updated_at,
+		    last_seen_at    = GREATEST(devices.last_seen_at, EXCLUDED.last_seen_at)
+		WHERE NOT devices.revoked
+		  AND (devices.push_updated_at IS NULL OR EXCLUDED.push_updated_at > devices.push_updated_at)`,
+		deviceID, publicKey, sealedToken, lon, lat, nullIfEmpty(locale), nullIfEmpty(appVersion), sentAt)
+	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil

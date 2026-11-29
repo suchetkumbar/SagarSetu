@@ -30,9 +30,33 @@ tasks:
       - echo "all tools found (recommend >= 6 GB memory for the Docker VM)"
 
   secrets:
-    desc: Generate local-only random credentials (gitignored)
+    desc: Generate local-only random credentials (gitignored); adds new ones without rotating existing
     cmds: [go run ./tools/devsecrets]
-    status: [test -f deploy/local/.generated/secrets.yaml]
+
+  fcm:secret:
+    desc: >-
+      Load the FCM service-account JSON (kept OUTSIDE the repo) into the cluster as
+      Secret fcm-credentials, e.g. task fcm:secret FCM_CREDENTIALS=D:/keys/fcm.json
+    requires:
+      vars: [FCM_CREDENTIALS]
+    preconditions:
+      - sh: test -f "{{.FCM_CREDENTIALS}}"
+        msg: "FCM_CREDENTIALS file not found: {{.FCM_CREDENTIALS}}"
+    cmds:
+      - >-
+        kubectl --context {{.KCTX}} -n {{.NS}} create secret generic fcm-credentials
+        --from-file=service-account.json="{{.FCM_CREDENTIALS}}" --dry-run=client -o yaml
+        | kubectl --context {{.KCTX}} -n {{.NS}} apply -f -
+      - kubectl --context {{.KCTX}} -n {{.NS}} rollout restart deploy/alerts
+
+  keycloak:reset-realm:
+    desc: Local only. Wipe Keycloak's database so the realm file is re-imported (Keycloak never overwrites an existing realm)
+    cmds:
+      - >-
+        kubectl --context {{.KCTX}} -n {{.NS}} exec pg-1 -c postgres --
+        psql -d keycloak -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION keycloak_owner;"
+      - kubectl --context {{.KCTX}} -n {{.NS}} rollout restart deploy/keycloak
+      - kubectl --context {{.KCTX}} -n {{.NS}} rollout status deploy/keycloak --timeout=5m
 
   cluster:create:
     desc: Create the local k3d cluster and registry
@@ -150,6 +174,18 @@ tasks:
         vars: {MARKER: "{{.MARKER}}"}
       - task: e2e:verify
         vars: {MARKER: "{{.MARKER}}"}
+
+  e2e:moderation:
+    desc: >-
+      Browser-flow test of the moderation console: Keycloak login (PKCE), queue,
+      CSRF, verify, issue alert. Needs `task dev` running (ports 8088, 8180, 8090).
+    vars:
+      PW_B64:
+        sh: kubectl --context {{.KCTX}} -n {{.NS}} get secret keycloak-realm-secrets -o jsonpath={.data.DEV_MODERATOR_PASSWORD}
+    env:
+      MODERATOR_PASSWORD_B64: "{{.PW_B64}}"
+    cmds:
+      - go test -tags e2e -count=1 -v -run TestModeratorLoginVerifyAndAlert ./tests/e2e/
 
   e2e:device:
     internal: true

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Android 13+: needed to show verified hazard alerts. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- GPS is optional hardware: a coarse location still allows a report. -->
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -37,6 +39,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".push.AlertMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- FCM: show background notifications on our high-importance channel. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="alerts" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

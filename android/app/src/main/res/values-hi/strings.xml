@@ -30,4 +30,7 @@
     <string name="status_sent">भेज दी गई ✓</string>
     <string name="status_sent_media_pending">भेज दी गई ✓ · मीडिया अपलोड %1$d/%2$d</string>
     <string name="status_rejected">स्वीकार नहीं हुई। कृपया फिर से रिपोर्ट करें</string>
+    <string name="alert_default_title">तटीय आपदा चेतावनी</string>
+    <string name="alert_channel_name">आपदा चेतावनियाँ</string>
+    <string name="alert_channel_description">तटीय अधिकारियों से आपके क्षेत्र के लिए सत्यापित चेतावनियाँ</string>
 </resources>

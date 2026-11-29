@@ -1,0 +1,84 @@
+{{template "head" "Incident"}}
+{{template "nav" .}}
+{{with .Incident}}
+<main class="incident">
+  <p><a href="/">← Queue</a></p>
+  <h1>{{hazard .Hazard}} <span class="pill {{.Status}}">{{.Status}}</span></h1>
+  <dl class="facts">
+    <div><dt>Hotspot score</dt><dd>{{score .Score}}</dd></div>
+    <div><dt>Reports</dt><dd>{{.Reports}} from {{.Devices}} phones</dd></div>
+    <div><dt>Worst severity</dt><dd>{{severity .MaxSeverity}}</dd></div>
+    <div><dt>Area</dt><dd>{{km .RadiusM}} km radius</dd></div>
+    <div><dt>First / last</dt><dd>{{ts .FirstAt}} · {{ago .LastAt}}</dd></div>
+    <div><dt>Centre</dt><dd>{{printf "%.4f, %.4f" .Lat .Lon}}</dd></div>
+  </dl>
+
+  <div id="map" class="map small" data-geojson="/incidents/{{.ID}}/reports.geojson"
+       data-center="{{printf "%.5f,%.5f" .Lon .Lat}}" data-zoom="13"></div>
+
+  <section class="actions">
+    {{if eq .Status "open"}}
+    <form method="post" action="/incidents/{{.ID}}/verify">
+      <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
+      <label>Reason (optional) <input name="reason" maxlength="500" placeholder="e.g. confirmed by harbour master"></label>
+      <button type="submit" class="primary">Verify incident</button>
+    </form>
+    {{end}}
+    {{if or (eq .Status "open") (eq .Status "verified")}}
+    <form method="post" action="/incidents/{{.ID}}/reject">
+      <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
+      <label>Reason <input name="reason" maxlength="500" required placeholder="e.g. duplicate, test, prank"></label>
+      <button type="submit" class="danger">Reject</button>
+    </form>
+    {{end}}
+  </section>
+
+  {{if eq .Status "verified"}}
+  <section class="alert-form">
+    <h2>Issue alert to phones in the area</h2>
+    <form method="post" action="/incidents/{{.ID}}/alert">
+      <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
+      <div class="row">
+        <label>Level
+          <select name="severity" required>
+            <option value="advisory">Advisory</option>
+            <option value="warning" selected>Warning</option>
+            <option value="danger">Danger</option>
+          </select>
+        </label>
+        <label>Radius (km) <input name="radius_km" type="number" min="1" max="100" step="0.5" value="10" required></label>
+        <label>Valid for (hours) <input name="ttl_hours" type="number" min="1" max="72" value="6" required></label>
+      </div>
+      <label>Message (English, required) <textarea name="msg_en" maxlength="240" required rows="2"></textarea></label>
+      <label>Message (हिन्दी) <textarea name="msg_hi" maxlength="240" rows="2" lang="hi"></textarea></label>
+      <label>Message (தமிழ்) <textarea name="msg_ta" maxlength="240" rows="2" lang="ta"></textarea></label>
+      <button type="submit" class="primary">Send alert</button>
+    </form>
+  </section>
+  {{end}}
+
+  {{if .Alerts}}
+  <section>
+    <h2>Alerts</h2>
+    <table><thead><tr><th>Issued</th><th>Level</th><th>Radius</th><th>Phones targeted</th><th>Delivered to provider</th></tr></thead>
+      <tbody>{{range .Alerts}}<tr><td>{{ts .IssuedAt}}</td><td>{{.Severity}}</td><td>{{km .RadiusM}} km</td><td>{{deref .Targeted}}</td><td>{{.Sent}}</td></tr>{{end}}</tbody>
+    </table>
+  </section>
+  {{end}}
+
+  <section>
+    <h2>Reports</h2>
+    <table><thead><tr><th>Observed</th><th>Severity</th><th>Note</th><th>Media</th><th>Reporter trust</th></tr></thead>
+      <tbody>{{range .Members}}<tr><td>{{ts .ObservedAt}}</td><td>{{severity .Severity}}</td><td lang="{{.Lang}}">{{.Note}}</td><td>{{.Media}}</td><td>{{printf "%.2f" .Reputation}}</td></tr>{{end}}</tbody>
+    </table>
+  </section>
+
+  {{if .Actions}}
+  <section>
+    <h2>Audit trail</h2>
+    <ul class="audit">{{range .Actions}}<li>{{ts .At}}: <b>{{.Action}}</b> by {{.Moderator}}{{if .Reason}}: {{.Reason}}{{end}}</li>{{end}}</ul>
+  </section>
+  {{end}}
+</main>
+{{end}}
+{{template "foot"}}

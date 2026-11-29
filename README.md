@@ -4,7 +4,7 @@
 
 Built for Smart India Hackathon problem SIH25039 (INCOIS, Ministry of Earth Sciences) as a DevOps/SRE portfolio project. The platform is designed for the moment traffic peaks: during a cyclone, while networks and infrastructure are failing.
 
-> **Status: Phase 1 complete.** The offline-first core loop works end to end: a report made on an Android phone in airplane mode is delivered automatically when connectivity returns, signed, durably queued and stored exactly once, with its photo uploaded resumably. Next: moderation, clustering and alerts; then cloud deployment, CI/CD, observability, and load and chaos testing.
+> **Status: Phase 2 complete.** Reports from phones (offline-first, signed, exactly once) are grouped into incidents with hotspot scores. Officials log in to a moderation console, verify incidents and issue alerts, and the push reaches phones in the affected area, in their language, and no others. Next: cloud deployment and GitOps, then CI/CD, observability, and load and chaos testing.
 
 ## Architecture
 
@@ -49,7 +49,7 @@ Key design choices:
 
 ## Run it locally
 
-**Prerequisites:** Docker (Docker Desktop, Rancher Desktop or a Linux Docker engine) with at least 6 GB of memory for its VM, plus [k3d](https://k3d.io), kubectl, [Helm](https://helm.sh) 3.15+ or 4, [Tilt](https://tilt.dev), [Task](https://taskfile.dev) and [Go](https://go.dev) 1.27. For the app: JDK 17 and the Android SDK (API 37), plus an emulator or a USB-connected phone.
+**Prerequisites:** Docker (Docker Desktop, Rancher Desktop or a Linux Docker engine) with at least 6 GB of memory for its VM, plus [k3d](https://k3d.io), kubectl, [Helm](https://helm.sh) 3.15+ or 4, [Tilt](https://tilt.dev), [Task](https://taskfile.dev) and [Go](https://go.dev) 1.27. For the app: JDK 17 and the Android SDK (API 37), plus an emulator or a USB-connected phone. Push alerts need your own Firebase project: put its `google-services.json` in `android/app/` (it is gitignored); without it the app builds and works, minus push.
 
 ```sh
 task doctor   # check the toolchain
@@ -71,8 +71,10 @@ task up       # create the cluster, deploy everything, run the acceptance check
 | `task android:build` | Build the debug and release APKs |
 | `task android:test` | Android JVM tests (outbox, sync, tus resume, cross-language contract) |
 | `task android:e2e` | On a running emulator or device: the airplane-mode acceptance test, then a database check |
+| `task e2e:moderation` | With `task dev` running: Keycloak login (PKCE), verify an incident, issue an alert through the console |
+| `task fcm:secret FCM_CREDENTIALS=<path>` | Load an FCM service-account JSON (kept outside the repo) so alerts are really pushed; without it, alerts are logged instead |
 
-While `task dev` runs, these are port-forwarded: the API on http://localhost:8090, tusd on http://localhost:1080, the moderation console on http://localhost:8088, and Keycloak on http://localhost:8180.
+While `task dev` runs, these are port-forwarded: the API on http://localhost:8090, tusd on http://localhost:1080, the moderation console on http://localhost:8088 (sign in as `moderator.dev`; the generated password is in the `keycloak-realm-secrets` Secret), and Keycloak on http://localhost:8180.
 
 ## Repository layout
 
@@ -94,7 +96,7 @@ Taskfile.yml     every common command
 
 1. **Foundations.** Local platform, health checks, multi-arch builds *(done)*
 2. **Offline-first report loop.** Android outbox and sync, signed payloads, idempotent intake, resumable media *(done)*
-3. Moderation, spatio-temporal clustering, area-targeted alerts
+3. **Moderation and alerts.** Spatio-temporal clustering, moderation console, area-targeted push in each phone's language *(done)*
 4. Cloud platform on Oracle ARM: OpenTofu, k3s, Argo CD GitOps, Kyverno, signed images
 5. CI/CD and mobile delivery: SBOMs, scans, attestations, canary with automatic rollback, Maestro
 6. Observability and SLOs: traces from tap to map, burn-rate alerts, runbooks

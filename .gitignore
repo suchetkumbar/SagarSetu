@@ -37,3 +37,11 @@ Thumbs.db
 /android/.kotlin/
 *.keystore
 *.jks
+
+# Firebase client config: not secret per Google, but kept out of a public repo
+# (scraping/quota abuse). CI injects it from a GitHub secret.
+google-services.json
+**/google-services.json
+# FCM server credentials (service account): a real secret, never committed
+*firebase-adminsdk*.json
+fcm-service-account*.json

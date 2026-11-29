@@ -16,6 +16,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,32 @@ import (
 	"sagarsetu/pkg/deps"
 	"sagarsetu/pkg/report"
 )
+
+// martinPublishesOnlyIncidents is a privacy regression check. Martin must
+// serve the aggregated incidents_map layer and nothing else: auto-publishing
+// would expose report locations and device (home) locations as tiles.
+func martinPublishesOnlyIncidents(ctx context.Context) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, env("MARTIN_URL", "http://martin:3000")+"/catalog", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var cat struct {
+		Tiles map[string]any `json:"tiles"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&cat); err != nil {
+		return fmt.Errorf("catalog: %w", err)
+	}
+	if _, ok := cat.Tiles["incidents_map"]; !ok || len(cat.Tiles) != 1 {
+		names := make([]string, 0, len(cat.Tiles))
+		for k := range cat.Tiles {
+			names = append(names, k)
+		}
+		return fmt.Errorf("martin must publish exactly [incidents_map], publishes %v", names)
+	}
+	return nil
+}
 
 // tusRejectsUnsigned proves tusd consults the api hook: an upload without
 // signed metadata must be refused at creation, before any byte is stored.
@@ -89,20 +116,22 @@ func coreLoop(ctx context.Context) error {
 	}
 	defer pool.Close()
 	for {
-		var reports, media int
-		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM reports WHERE id = $1), (SELECT count(*) FROM media WHERE id = $2 AND report_id = $1)`,
-			r.ID, mediaID).Scan(&reports, &media)
+		var reports, media, clustered int
+		err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM reports WHERE id = $1),
+		                                  (SELECT count(*) FROM media WHERE id = $2 AND report_id = $1),
+		                                  (SELECT count(*) FROM reports WHERE id = $1 AND incident_id IS NOT NULL)`,
+			r.ID, mediaID).Scan(&reports, &media, &clustered)
 		switch {
 		case err != nil:
 			return fmt.Errorf("query: %w", err)
 		case reports > 1:
 			return fmt.Errorf("idempotency broken: %d rows for one report", reports)
-		case reports == 1 && media == 1:
+		case reports == 1 && media == 1 && clustered == 1:
 			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("not persisted in time (reports=%d media=%d)", reports, media)
+			return fmt.Errorf("not persisted in time (reports=%d media=%d clustered=%d)", reports, media, clustered)
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
@@ -147,8 +176,9 @@ func main() {
 		check{"garage/admin-health", httpOK(env("GARAGE_HEALTH_URL", "http://garage:3903/health"))},
 		check{"garage/s3-roundtrip", s3RoundTrip},
 		check{"tusd/rejects-unsigned", tusRejectsUnsigned},
-		check{"core-loop/report+media", coreLoop},
+		check{"core-loop/report+media+incident", coreLoop},
 		check{"martin", httpOK(env("MARTIN_HEALTH_URL", "http://martin:3000/health"))},
+		check{"martin/publishes-only-incidents", martinPublishesOnlyIncidents},
 		check{"keycloak", httpOK(env("KEYCLOAK_HEALTH_URL", "http://keycloak:9000/health/ready"))},
 		check{"keycloak/realm", httpOK(env("OIDC_DISCOVERY_URL", "http://keycloak:8080/realms/sagarsetu/.well-known/openid-configuration"))},
 	)

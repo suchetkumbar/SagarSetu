@@ -41,6 +41,7 @@ func main() {
 
 		srv := intake.New(js, rt.Log, rt.Metrics)
 		rt.Mux.Handle("POST /v1/reports", srv.Reports())
+		rt.Mux.Handle("POST /v1/devices/push", srv.PushRegistrations())
 		rt.HandleInternal("POST /internal/tusd/hooks", srv.TusdHooks())
 
 		rt.Mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {

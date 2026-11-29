@@ -7,6 +7,9 @@ import org.sagarsetu.app.crypto.ReportSigner
 import org.sagarsetu.app.data.OutboxDatabase
 import org.sagarsetu.app.net.ReportApi
 import org.sagarsetu.app.net.TusUploader
+import com.google.firebase.messaging.FirebaseMessaging
+import org.sagarsetu.app.push.AlertMessagingService
+import org.sagarsetu.app.push.PushRegistrar
 import org.sagarsetu.app.report.ReportRepository
 import org.sagarsetu.app.sync.SyncEngine
 import org.sagarsetu.app.sync.SyncScheduler
@@ -28,10 +31,12 @@ class SagarSetuApp : Application() {
             .build()
     }
 
+    val api by lazy { ReportApi(http, BuildConfig.API_BASE_URL) }
+
     val syncEngine by lazy {
         SyncEngine(
             dao = db.outbox(),
-            api = ReportApi(http, BuildConfig.API_BASE_URL),
+            api = api,
             tus = TusUploader(http, BuildConfig.TUS_URL),
             deviceKeyB64 = { signer.publicKeyB64 },
             log = { android.util.Log.i("SagarSetuSync", it) },
@@ -46,5 +51,10 @@ class SagarSetuApp : Application() {
         super.onCreate()
         // Anything left in the outbox (app killed, phone rebooted) is retried.
         SyncScheduler.syncNow(this)
+        AlertMessagingService.createChannel(this)
+        if (BuildConfig.PUSH_ENABLED) {
+            // The token can rotate; onNewToken covers that, and this covers first start.
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { PushRegistrar.onToken(this, it) }
+        }
     }
 }

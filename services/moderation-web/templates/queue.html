@@ -1,0 +1,33 @@
+{{template "head" "Incident queue"}}
+{{template "nav" .}}
+<main class="queue">
+  <section class="map-wrap">
+    <div id="map" class="map" data-tiles="/tiles/incidents_map/{z}/{x}/{y}" data-center="80.27,13.08" data-zoom="5"></div>
+  </section>
+  <section>
+    <h1>Incidents to review</h1>
+    <p class="hint">Ranked by hotspot score: independent, credible, recent, severe witnesses. Refreshes every 10 seconds.</p>
+    <table class="incidents">
+      <thead><tr><th>Score</th><th>Hazard</th><th>Status</th><th>Reports</th><th>Phones</th><th>Worst</th><th>Last report</th><th>Area</th></tr></thead>
+      <tbody id="queue-rows" data-refresh="/queue/rows">{{template "rows" .}}</tbody>
+    </table>
+  </section>
+</main>
+{{template "foot"}}
+
+{{define "rows"}}
+{{range .Queue}}
+<tr class="sev-{{.MaxSeverity}} status-{{.Status}}">
+  <td class="num"><a href="/incidents/{{.ID}}">{{score .Score}}</a></td>
+  <td><a href="/incidents/{{.ID}}">{{hazard .Hazard}}</a></td>
+  <td><span class="pill {{.Status}}">{{.Status}}</span></td>
+  <td class="num">{{.Reports}}</td>
+  <td class="num">{{.Devices}}</td>
+  <td>{{severity .MaxSeverity}}</td>
+  <td>{{ago .LastAt}}</td>
+  <td class="num">{{km .RadiusM}} km</td>
+</tr>
+{{else}}
+<tr><td colspan="8" class="empty">No open incidents. Reports will appear here as they arrive.</td></tr>
+{{end}}
+{{end}}

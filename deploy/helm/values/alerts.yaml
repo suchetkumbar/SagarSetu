@@ -9,6 +9,23 @@ env:
       secretKeyRef:
         name: pg-app
         key: uri
+  - name: FCM_CREDENTIALS_FILE
+    value: /var/run/secrets/fcm/service-account.json
+envFrom:
+  - secretRef:
+      name: push-token-key
+# FCM service account, created by `task fcm:secret` from a file outside the
+# repo. optional: without it the service runs with a log-only pusher.
+volumes:
+  - name: fcm
+    secret:
+      secretName: fcm-credentials
+      optional: true
+      defaultMode: 0440 # group = pod fsGroup (65532), so the non-root app can read it
+volumeMounts:
+  - name: fcm
+    mountPath: /var/run/secrets/fcm
+    readOnly: true
 
 # Sizing: Phase 0 stubs idle
 # at about 20 MiB (measured); limits leave headroom for Phase 1+ work. No CPU

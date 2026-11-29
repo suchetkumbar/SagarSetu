@@ -82,6 +82,17 @@ metadata:
 type: Opaque
 stringData:
   OIDC_CLIENT_SECRET: "{{.OIDC}}"
+  SESSION_KEY: "{{.Session}}"
+---
+# AES-256 key sealing FCM tokens at rest (pkg/sealed). ingest-worker + alerts only.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: push-token-key
+  namespace: sagarsetu
+type: Opaque
+stringData:
+  PUSH_TOKEN_KEY: "{{.PushKey}}"
 `))
 
 func randHex(n int) string {
@@ -96,8 +107,26 @@ func main() {
 	force := flag.Bool("force", false, "overwrite existing secrets")
 	flag.Parse()
 
-	if _, err := os.Stat(out); err == nil && !*force {
-		fmt.Println("dev secrets already exist:", out)
+	existing, readErr := os.ReadFile(out)
+	if readErr == nil && !*force {
+		// Upgrade in place: append Secrets that newer phases introduced,
+		// without rotating any existing value (rotation would break the
+		// running Postgres roles, Garage keys and sealed push tokens).
+		if strings.Contains(string(existing), "SESSION_KEY:") && strings.Contains(string(existing), "name: push-token-key") {
+			fmt.Println("dev secrets up to date:", out)
+			return
+		}
+		upgraded := string(existing)
+		if !strings.Contains(upgraded, "SESSION_KEY:") {
+			upgraded = strings.Replace(upgraded, "  OIDC_CLIENT_SECRET:", "  SESSION_KEY: \""+randHex(32)+"\"\n  OIDC_CLIENT_SECRET:", 1)
+		}
+		if !strings.Contains(upgraded, "name: push-token-key") {
+			upgraded = strings.TrimRight(upgraded, "\n") + "\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: push-token-key\n  namespace: sagarsetu\ntype: Opaque\nstringData:\n  PUSH_TOKEN_KEY: \"" + randHex(32) + "\"\n"
+		}
+		if err := os.WriteFile(out, []byte(upgraded), 0o600); err != nil { //nolint:gosec // constant path
+			fail(err)
+		}
+		fmt.Println("added new secrets (existing values kept):", out)
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
@@ -114,11 +143,13 @@ func main() {
 		"KeycloakAdmin": randHex(12),
 		"OIDC":          randHex(16),
 		"Moderator":     randHex(8),
+		"Session":       randHex(32), // HMAC key for moderator session cookies
+		"PushKey":       randHex(32), // AES-256 key for sealed push tokens
 	})
 	if err != nil {
 		fail(err)
 	}
-	if err := os.WriteFile(out, []byte(sb.String()), 0o600); err != nil {
+	if err := os.WriteFile(out, []byte(sb.String()), 0o600); err != nil { //nolint:gosec // constant path
 		fail(err)
 	}
 	fmt.Println("wrote", out)

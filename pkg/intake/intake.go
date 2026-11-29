@@ -152,6 +152,46 @@ func (s *Server) Reports() http.Handler {
 	})
 }
 
+// PushRegistrations handles POST /v1/devices/push: a signed FCM token plus
+// coarse location, queued to the DEVICES stream (still no database here).
+func (s *Server) PushRegistrations() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, report.MaxBodyBytes))
+		if err != nil {
+			writeJSON(w, http.StatusRequestEntityTooLarge, errorBody{Error: "body too large"})
+			return
+		}
+		sig := r.Header.Get(report.SignatureHdr)
+		reg, err := report.ParsePushRegistration(body)
+		if err != nil {
+			s.invalid(w, err)
+			return
+		}
+		if sig == "" || report.Verify(reg.DeviceKey, body, sig) != nil {
+			writeJSON(w, http.StatusUnauthorized, errorBody{Error: "signature verification failed"})
+			return
+		}
+		now := s.Now().UTC()
+		if err := reg.Validate(now); err != nil {
+			s.invalid(w, err)
+			return
+		}
+		deviceID, _ := report.DeviceID(reg.DeviceKey)
+		env, _ := json.Marshal(streams.PushEnvelope{V: 1, ReceivedAt: now, Body: body, Signature: sig})
+		msg := nats.NewMsg(streams.SubjectPushRegistered)
+		msg.Data = env
+		msg.Header.Set(jetstream.MsgIDHeader, "push:"+deviceID+":"+reg.SentAt.UTC().Format(time.RFC3339Nano))
+		ctx, cancel := context.WithTimeout(r.Context(), s.PublishTimeout)
+		defer cancel()
+		if _, err := s.JS.PublishMsg(ctx, msg, jetstream.WithExpectStream(streams.Devices)); err != nil {
+			w.Header().Set("Retry-After", "30")
+			writeJSON(w, http.StatusServiceUnavailable, errorBody{Error: "temporarily unavailable; retry"})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+	})
+}
+
 func (s *Server) invalid(w http.ResponseWriter, err error) {
 	s.results.WithLabelValues("invalid").Inc()
 	var ve *report.ValidationError

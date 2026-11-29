@@ -21,9 +21,14 @@ sealed interface SubmitResult {
 }
 
 class ReportApi(private val http: OkHttpClient, private val baseUrl: String) {
-    suspend fun submit(body: ByteArray, signature: String): SubmitResult = withContext(Dispatchers.IO) {
+    suspend fun submit(body: ByteArray, signature: String): SubmitResult = post("/v1/reports", body, signature)
+
+    /** POST /v1/devices/push: same signing and the same retry classification as reports. */
+    suspend fun registerPush(body: ByteArray, signature: String): SubmitResult = post("/v1/devices/push", body, signature)
+
+    private suspend fun post(path: String, body: ByteArray, signature: String): SubmitResult = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/v1/reports")
+            .url("${baseUrl.trimEnd('/')}$path")
             .header("X-Signature", signature)
             .post(body.toRequestBody(JSON))
             .build()

@@ -24,11 +24,14 @@ const (
 	Incidents = "INCIDENTS"
 	Alerts    = "ALERTS"
 	Dead      = "DEAD"
+	Devices   = "DEVICES"
 
 	SubjectReportAccepted    = "reports.accepted.v1"
 	SubjectMediaUploaded     = "media.uploaded.v1"
 	SubjectIncidentCandidate = "incidents.candidate.v1"
+	SubjectIncidentUpdated   = "incidents.updated.v1"
 	SubjectAlertVerified     = "alerts.verified.v1"
+	SubjectPushRegistered    = "devices.push.v1"
 	SubjectDeadPrefix        = "dead." // dead.<stream>.<consumer>
 )
 
@@ -59,6 +62,7 @@ func Config() []jetstream.StreamConfig {
 		base(Incidents, []string{"incidents.>"}, 64<<20, 24*time.Hour),
 		base(Alerts, []string{"alerts.>"}, 32<<20, 7*24*time.Hour),
 		base(Dead, []string{SubjectDeadPrefix + ">"}, 64<<20, 30*24*time.Hour),
+		base(Devices, []string{"devices.>"}, 32<<20, 7*24*time.Hour),
 	}
 }
 
@@ -116,6 +120,21 @@ type MediaUploaded struct {
 	Key        string    `json:"key"`
 	UploadID   string    `json:"upload_id"`
 	FinishedAt time.Time `json:"finished_at"`
+}
+
+// PushEnvelope carries a signed push registration from api to ingest-worker.
+type PushEnvelope struct {
+	V          int             `json:"v"`
+	ReceivedAt time.Time       `json:"received_at"`
+	Body       json.RawMessage `json:"body"`
+	Signature  string          `json:"signature"`
+}
+
+// AlertIssued is published by moderation-web when a moderator issues an
+// alert; the alerts service fans it out.
+type AlertIssued struct {
+	V       int    `json:"v"`
+	AlertID string `json:"alert_id"`
 }
 
 // IncidentCandidate is what ingest-worker publishes for cluster-worker (Phase 2).

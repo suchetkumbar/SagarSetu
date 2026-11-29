@@ -1,0 +1,33 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.}} · SagarSetu moderation</title>
+<link rel="stylesheet" href="/static/vendor/maplibre-gl-5.24.1/maplibre-gl.css">
+<link rel="stylesheet" href="/static/app.css">
+<script defer src="/static/vendor/maplibre-gl-5.24.1/maplibre-gl.js"></script>
+<script defer src="/static/app.js"></script>
+</head>
+<body>
+{{end}}
+
+{{define "nav"}}
+<header class="top">
+  <a class="brand" href="/">SagarSetu <span>moderation</span></a>
+  {{if .Session}}
+  <form method="post" action="/logout" class="who">
+    <span>{{.Session.Name}}</span>
+    <input type="hidden" name="csrf" value="{{.Session.CSRF}}">
+    <button type="submit" class="link">Sign out</button>
+  </form>
+  {{end}}
+</header>
+{{if .Flash}}<p class="flash ok" role="status">{{.Flash}}</p>{{end}}
+{{if .Error}}<p class="flash err" role="alert">{{.Error}}</p>{{end}}
+{{end}}
+
+{{define "foot"}}
+</body>
+</html>
+{{end}}

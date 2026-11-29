@@ -30,4 +30,7 @@
     <string name="status_sent">அனுப்பப்பட்டது ✓</string>
     <string name="status_sent_media_pending">அனுப்பப்பட்டது ✓ · ஊடகம் பதிவேற்றம் %1$d/%2$d</string>
     <string name="status_rejected">ஏற்கப்படவில்லை. மீண்டும் அறிக்கை செய்யவும்</string>
+    <string name="alert_default_title">கடலோர அபாய எச்சரிக்கை</string>
+    <string name="alert_channel_name">அபாய எச்சரிக்கைகள்</string>
+    <string name="alert_channel_description">கடலோர அதிகாரிகளிடமிருந்து உங்கள் பகுதிக்கான உறுதிசெய்யப்பட்ட எச்சரிக்கைகள்</string>
 </resources>

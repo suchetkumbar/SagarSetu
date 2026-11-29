@@ -39,7 +39,7 @@ k8s_resource(
     new_name='platform-config',
     objects=[
         'garage-secrets:secret', 's3-credentials:secret', 'keycloak-db:secret',
-        'keycloak-admin:secret', 'keycloak-realm-secrets:secret', 'moderation-web-oidc:secret',
+        'keycloak-admin:secret', 'keycloak-realm-secrets:secret', 'moderation-web-oidc:secret', 'push-token-key:secret',
         'keycloak-realm:configmap', 'garage-config:configmap',
     ],
     labels=['platform'],
@@ -86,7 +86,9 @@ k8s_yaml('deploy/local/infra/tusd.yaml')
 k8s_resource('tusd', resource_deps=['garage-bootstrap', 'api'], labels=['platform'], port_forwards=['1080:1080'])
 
 k8s_yaml('deploy/local/infra/martin.yaml')
-k8s_resource('martin', resource_deps=['postgres'], labels=['platform'])
+# Martin discovers tile sources (the incidents_map view) at start-up, so it
+# must start after the migrations.
+k8s_resource('martin', objects=['martin-config:configmap'], resource_deps=['db-migrate'], labels=['platform'])
 
 k8s_yaml('deploy/local/infra/keycloak.yaml')
 k8s_resource('keycloak', resource_deps=['postgres'], labels=['platform'], port_forwards=['8180:8080'])

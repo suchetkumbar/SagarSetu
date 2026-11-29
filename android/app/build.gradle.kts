@@ -6,6 +6,16 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Firebase config is kept out of the public repo (ADR-0011). Without it the
+// app still builds and works fully; it just can't receive push alerts. CI
+// writes the file from a GitHub secret.
+val hasFirebaseConfig = file("google-services.json").exists()
+if (hasFirebaseConfig) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+} else {
+    logger.warn("google-services.json not found: building without push (FCM disabled)")
+}
+
 android {
     namespace = "org.sagarsetu.app"
     // Compose 1.13 requires compileSdk 37.1+. compileSdk only affects which APIs
@@ -26,6 +36,7 @@ android {
         // Release builds get real URLs in Phase 3.
         buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8090\"")
         buildConfigField("String", "TUS_URL", "\"http://10.0.2.2:1080/files/\"")
+        buildConfigField("boolean", "PUSH_ENABLED", hasFirebaseConfig.toString())
     }
 
     buildTypes {
@@ -84,6 +95,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.exifinterface)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -18,6 +18,7 @@ import org.sagarsetu.app.location.Fix
 import org.sagarsetu.app.location.Locator
 import org.sagarsetu.app.media.PhotoCompressor
 import org.sagarsetu.app.media.VoiceRecorder
+import org.sagarsetu.app.push.PushRegistrar
 import org.sagarsetu.app.report.Attachment
 import org.sagarsetu.app.report.Hazard
 import org.sagarsetu.app.report.MediaKind
@@ -63,6 +64,8 @@ class ReportViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val fix = locator.current()
             _form.update { it.copy(fix = fix ?: it.fix, locating = false) }
+            // Keep alert targeting current (rounded to ~1 km inside the registrar).
+            if (fix != null) PushRegistrar.onLocation(getApplication(), fix.lat, fix.lon)
         }
     }
 

@@ -46,6 +46,10 @@ serviceAccount:
   create: true
   automountToken: false
 
+# -- Extra volumes and mounts (e.g. a Secret file). Mounts are read-only by convention.
+volumes: []
+volumeMounts: []
+
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []

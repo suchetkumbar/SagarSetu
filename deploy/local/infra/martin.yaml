@@ -1,4 +1,37 @@
-# Martin: vector tiles straight from PostGIS for the moderator map (Phase 2).
+# Martin: vector tiles from PostGIS for the moderator map.
+#
+# Privacy: auto-publishing is OFF. Martin would otherwise publish every
+# geometry column in the database, including reports.location_precise and
+# devices.coarse_point (roughly where each reporter's phone, often their home,
+# is). Only the incidents_map view, which holds aggregated incident
+# centroids, is served.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: martin-config
+  namespace: sagarsetu
+data:
+  config.yaml: |
+    listen_addresses: "0.0.0.0:3000"
+    postgres:
+      connection_string: ${MARTIN_PG_URL}
+      auto_publish: false
+      tables:
+        incidents_map:
+          schema: public
+          table: incidents_map
+          srid: 4326
+          geometry_column: geom
+          geometry_type: POINT
+          properties:
+            id: uuid
+            hazard_type: text
+            status: text
+            report_count: int4
+            device_count: int4
+            max_severity: int2
+            hotspot_score: float8
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -33,9 +66,11 @@ spec:
       containers:
         - name: martin
           image: ghcr.io/maplibre/martin:1.16.1
-          args: ["--listen-addresses", "0.0.0.0:3000"]
+          args: ["--config", "/etc/martin/config.yaml"]
           env:
-            - name: DATABASE_URL
+            # Not DATABASE_URL: Martin treats that name specially (deprecated) and
+            # does not substitute it into the config file.
+            - name: MARTIN_PG_URL
               valueFrom: {secretKeyRef: {name: pg-app, key: uri}}
           ports:
             - {name: http, containerPort: 3000}
@@ -52,3 +87,8 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/martin, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: martin-config}

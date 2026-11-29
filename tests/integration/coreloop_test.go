@@ -52,7 +52,9 @@ func startLoop(t *testing.T) *loop {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	mux := http.NewServeMux()
-	mux.Handle("POST /v1/reports", intake.New(js, log, nil).Reports())
+	srv := intake.New(js, log, nil)
+	mux.Handle("POST /v1/reports", srv.Reports())
+	mux.Handle("POST /v1/devices/push", srv.PushRegistrations())
 	api := httptest.NewServer(mux)
 
 	metrics := consume.NewMetrics(prometheus.NewRegistry())
@@ -60,6 +62,7 @@ func startLoop(t *testing.T) *loop {
 	for _, o := range []consume.Options{
 		{Stream: streams.Reports, Consumer: ingest.ReportConsumer(), Handler: ingest.Reports(pool, js)},
 		{Stream: streams.Media, Consumer: ingest.MediaConsumer(), Handler: ingest.Media(pool)},
+		{Stream: streams.Devices, Consumer: ingest.PushConsumer(), Handler: ingest.PushRegistrations(pool, testBox)},
 	} {
 		o.Log, o.Metrics, o.NC = log, metrics, nc
 		wg.Add(1)

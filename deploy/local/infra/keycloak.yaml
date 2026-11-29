@@ -51,6 +51,12 @@ spec:
             - {name: KC_METRICS_ENABLED, value: "true"}
             - {name: KC_HTTP_ENABLED, value: "true"}
             - {name: KC_HOSTNAME_STRICT, value: "false"}
+            # Browsers reach Keycloak via the port-forward and pods via the
+            # Service. Tokens are issued for the public URL, while backchannel
+            # endpoints (token, JWKS) follow the request host, so in-cluster
+            # calls stay in-cluster.
+            - {name: KC_HOSTNAME, value: "http://localhost:8180"}
+            - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
             - {name: KC_LOG_CONSOLE_OUTPUT, value: json}
             # Heap sized from the container limit; Keycloak is the largest
             # always-on component, so it gets an explicit cap.

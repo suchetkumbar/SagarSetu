@@ -11,6 +11,7 @@ import (
 	"sagarsetu/pkg/consume"
 	"sagarsetu/pkg/deps"
 	"sagarsetu/pkg/ingest"
+	"sagarsetu/pkg/sealed"
 	"sagarsetu/pkg/service"
 	"sagarsetu/pkg/streams"
 )
@@ -35,11 +36,22 @@ func main() {
 		rt.OnShutdown(func(context.Context) { pool.Close() })
 		rt.AddCheck(deps.PostgresCheck(pool))
 
+		box, err := sealed.FromEnv()
+		if err != nil {
+			return err
+		}
+
 		metrics := consume.NewMetrics(rt.Metrics)
 		rt.Go("ingest", func(ctx context.Context) {
 			consume.Run(ctx, js, consume.Options{
 				Stream: streams.Reports, Consumer: ingest.ReportConsumer(),
 				Handler: ingest.Reports(pool, js), Log: rt.Log, Metrics: metrics, NC: nc,
+			})
+		})
+		rt.Go("push-registrations", func(ctx context.Context) {
+			consume.Run(ctx, js, consume.Options{
+				Stream: streams.Devices, Consumer: ingest.PushConsumer(),
+				Handler: ingest.PushRegistrations(pool, box), Log: rt.Log, Metrics: metrics, NC: nc,
 			})
 		})
 		return nil

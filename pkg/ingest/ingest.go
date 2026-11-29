@@ -4,6 +4,7 @@ package ingest
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"sagarsetu/pkg/consume"
 	"sagarsetu/pkg/db"
 	"sagarsetu/pkg/report"
+	"sagarsetu/pkg/sealed"
 	"sagarsetu/pkg/streams"
 )
 
@@ -78,6 +80,47 @@ func Reports(pool *pgxpool.Pool, js jetstream.JetStream) consume.Handler {
 			return fmt.Errorf("publish incident candidate: %w", err)
 		}
 		return nil
+	}
+}
+
+// PushConsumer is the durable consumer for push registrations.
+func PushConsumer() jetstream.ConsumerConfig {
+	return jetstream.ConsumerConfig{
+		Durable:       "push-registrations",
+		FilterSubject: streams.SubjectPushRegistered,
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       30 * time.Second,
+		MaxAckPending: 128,
+		DeliverPolicy: jetstream.DeliverAllPolicy,
+	}
+}
+
+// PushRegistrations re-verifies a registration, seals the token (bound to the
+// device ID) and stores it with a ~1 km point.
+func PushRegistrations(pool *pgxpool.Pool, box *sealed.Box) consume.Handler {
+	return func(ctx context.Context, msg jetstream.Msg) error {
+		var env streams.PushEnvelope
+		if err := json.Unmarshal(msg.Data(), &env); err != nil {
+			return consume.Permanent(fmt.Errorf("bad push envelope: %w", err))
+		}
+		reg, err := report.ParsePushRegistration(env.Body)
+		if err != nil {
+			return consume.Permanent(err)
+		}
+		if err := report.Verify(reg.DeviceKey, env.Body, env.Signature); err != nil {
+			return consume.Permanent(err)
+		}
+		if err := reg.Validate(env.ReceivedAt); err != nil {
+			return consume.Permanent(err)
+		}
+		deviceID, _ := report.DeviceID(reg.DeviceKey)
+		pub, _ := base64.StdEncoding.DecodeString(reg.DeviceKey)
+		token, err := box.Seal([]byte(reg.PushToken), []byte(deviceID))
+		if err != nil {
+			return err
+		}
+		_, err = db.UpsertPushRegistration(ctx, pool, deviceID, pub, token, reg.Lat, reg.Lon, reg.Locale, reg.AppVersion, reg.SentAt)
+		return err
 	}
 }
 
