@@ -1,0 +1,30 @@
+# One certificate per environment (three names each), so a full redeploy
+# costs two issuances, not six. ECDSA P-256 keys: smaller handshakes on 2G.
+# Lives next to the Gateway, which references the Secrets.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sagarsetu-prod
+  namespace: traefik
+spec:
+  secretName: sagarsetu-prod-tls
+  issuerRef: {kind: ClusterIssuer, name: letsencrypt-prod}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  dnsNames:
+    - api.example.invalid
+    - console.example.invalid
+    - auth.example.invalid
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sagarsetu-staging
+  namespace: traefik
+spec:
+  secretName: sagarsetu-staging-tls
+  issuerRef: {kind: ClusterIssuer, name: letsencrypt-prod}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  dnsNames:
+    - api.staging.example.invalid
+    - console.staging.example.invalid
+    - auth.staging.example.invalid

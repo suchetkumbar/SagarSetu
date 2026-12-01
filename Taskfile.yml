@@ -11,6 +11,16 @@ vars:
   GOLANGCI_VERSION: v2.15.0
   # Task's shell can't run the gradlew shell script on Windows; use the .bat there.
   GRADLEW: '{{if eq OS "windows"}}"{{fromSlash .ROOT_DIR}}\android\gradlew.bat"{{else}}./gradlew{{end}}'
+  KYVERNO_CLI: ghcr.io/kyverno/kyverno-cli:v1.20.0
+  KSOPS_IMAGE: viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.7.0
+  # age identities for SOPS live outside the repo (ADR-0008).
+  USER_HOME: '{{if env "USERPROFILE"}}{{env "USERPROFILE" | toSlash}}{{else}}{{env "HOME"}}{{end}}'
+  AGE_DIR: '{{.USER_HOME}}/.sagarsetu/age'
+
+# Oracle cloud: infrastructure, bootstrap, configuration (task cloud:...)
+includes:
+  cloud: ./taskfiles/cloud.yml
 
 tasks:
   default:
@@ -81,7 +91,7 @@ tasks:
   namespace:
     desc: Create the application namespace (before Tilt, so nothing races it)
     cmds:
-      - kubectl --context {{.KCTX}} apply -f deploy/local/infra/namespace.yaml
+      - kubectl --context {{.KCTX}} apply -f deploy/envs/local/namespace.yaml
 
   up:
     desc: Bring up the whole local stack and run the smoke test (non-interactive)
@@ -207,3 +217,44 @@ tasks:
     cmds:
       - for: [services/api, services/ingest-worker, services/media-worker, services/cluster-worker, services/alerts, services/moderation-web, tools/garage-bootstrap, tools/smoke]
         cmd: docker buildx build --platform linux/amd64,linux/arm64 --build-arg CMD={{.ITEM}} -t sagarsetu/check:multiarch .
+
+  # ---------- GitOps (Phase 3) ----------
+  policy:test:
+    desc: Kyverno CLI tests for the cluster policies (good and bad example pods)
+    cmds:
+      - docker run --rm -v "{{.ROOT_DIR}}:/repo" -w /repo {{.KYVERNO_CLI}} test deploy/gitops/platform/policies/tests
+
+  gitops:check:
+    desc: Fail if a placeholder (repo, domain) or an unset image tag would reach the cluster
+    cmds: [go run ./tools/gitopsctl check]
+
+  gitops:validate:
+    desc: >-
+      Render the platform and both cloud environments exactly as Argo CD does
+      (KSOPS decrypts with your local age keys, in memory only) and validate
+      every object against its schema, CRDs included
+    cmds:
+      - task: gitops:validate:one
+        vars: {PATH_: deploy/gitops/platform, KEY: staging}
+      - for: [staging, prod]
+        task: gitops:validate:one
+        vars: {PATH_: "deploy/envs/{{.ITEM}}", KEY: "{{.ITEM}}"}
+      - for: [api, ingest-worker, media-worker, cluster-worker, alerts, moderation-web]
+        cmd: >-
+          helm template {{.ITEM}} deploy/helm/sagarsetu-service
+          -f deploy/helm/values/{{.ITEM}}.yaml -f deploy/envs/prod/release.yaml
+          --set image.repository=ghcr.io/example/sagarsetu/{{.ITEM}}
+          | docker run --rm -i {{.KUBECONFORM_IMAGE}} -strict -summary -
+      - task: policy:test
+
+  gitops:validate:one:
+    internal: true
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/repo:ro" -v "{{.AGE_DIR}}/{{.KEY}}.agekey:/age/keys.txt:ro"
+        -e SOPS_AGE_KEY_FILE=/age/keys.txt -w /repo --entrypoint /usr/local/bin/kustomize {{.KSOPS_IMAGE}}
+        build --enable-alpha-plugins --enable-exec {{.PATH_}}
+        | docker run --rm -i {{.KUBECONFORM_IMAGE}} -strict -summary
+        -schema-location default
+        -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{`{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}`}}.json"
+        -

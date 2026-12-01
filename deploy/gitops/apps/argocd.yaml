@@ -1,0 +1,26 @@
+# Argo CD manages itself from the same values used to bootstrap it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-15"
+spec:
+  project: platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.0
+      helm:
+        releaseName: argocd
+        valueFiles: [$repo/deploy/gitops/bootstrap/argocd-values.yaml]
+    - repoURL: https://github.com/gh-owner/gh-repo.git
+      targetRevision: main
+      ref: repo
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [ServerSideApply=true]

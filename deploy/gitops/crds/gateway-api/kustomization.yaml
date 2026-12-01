@@ -1,0 +1,6 @@
+# Gateway API v1.7.0, standard channel (the version Traefik v3.8 implements).
+# Applied server-side by Argo CD: the CRDs are too large for client-side apply.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml

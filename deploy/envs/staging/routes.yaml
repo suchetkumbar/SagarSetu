@@ -1,0 +1,61 @@
+# Public routes for staging. Only these paths are reachable from the internet:
+#   api.staging.example.invalid      /v1 -> api, /files -> tusd (resumable uploads)
+#   console.staging.example.invalid  moderation-web (ops endpoints redirected away)
+#   auth.staging.example.invalid     Keycloak's sagarsetu realm and static resources only;
+#               the admin console and master realm are never routed.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api
+spec:
+  parentRefs:
+    - {name: public, namespace: traefik, sectionName: https-staging-api}
+  hostnames: [api.staging.example.invalid]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /v1/}
+      backendRefs:
+        - {name: api, port: 8080}
+    - matches:
+        - path: {type: PathPrefix, value: /files/}
+      backendRefs:
+        - {name: tusd, port: 1080}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: console
+spec:
+  parentRefs:
+    - {name: public, namespace: traefik, sectionName: https-staging-console}
+  hostnames: [console.staging.example.invalid]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - {name: moderation-web, port: 8080}
+    # Health and metrics stay internal (kubelet and Prometheus use the pod IP).
+    - matches:
+        - path: {type: PathPrefix, value: /metrics}
+        - path: {type: PathPrefix, value: /healthz}
+        - path: {type: PathPrefix, value: /readyz}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path: {type: ReplaceFullPath, replaceFullPath: /}
+            statusCode: 302
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak
+spec:
+  parentRefs:
+    - {name: public, namespace: traefik, sectionName: https-staging-auth}
+  hostnames: [auth.staging.example.invalid]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /realms/sagarsetu/}
+        - path: {type: PathPrefix, value: /resources/}
+      backendRefs:
+        - {name: keycloak, port: 8080}

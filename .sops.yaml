@@ -1,0 +1,12 @@
+# SOPS creation rules (ADR-0008). One age key per cloud environment; only the
+# public keys live here. The private keys stay with the owner (backed up
+# offline) and, for decryption, in the cluster's argocd/sops-age Secret.
+# Only data/stringData values are encrypted, so manifests stay reviewable.
+# Paths match either separator, so Windows and Linux both find the rule.
+creation_rules:
+  - path_regex: deploy[/\\]envs[/\\]staging[/\\].*\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: age14rnvwfls26wury2seuuujvxled8mj35dqr6qnqtkrkft8vwty5dq0dqdsg
+  - path_regex: deploy[/\\]envs[/\\]prod[/\\].*\.sops\.yaml$
+    encrypted_regex: ^(data|stringData)$
+    age: age125khzg6mq7gnlxvmj2vu63jpn5f9tfgrlxa4pjtu3kd3jh5vzurqjudzfa

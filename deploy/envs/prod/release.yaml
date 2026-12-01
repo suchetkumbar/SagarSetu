@@ -1,0 +1,5 @@
+# Image tag for every SagarSetu service in prod. CI tags each build
+# sha-<short commit>. Change with `task cloud:release ENV=prod TAG=sha-...`,
+# which also updates the Job images in kustomization.yaml.
+image:
+  tag: sha-unset

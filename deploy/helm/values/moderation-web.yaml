@@ -9,20 +9,19 @@ env:
         key: uri
   - name: NATS_URL
     value: nats://nats:4222
-  # The browser reaches Keycloak at the public issuer; this pod fetches the
-  # discovery document in-cluster. Keycloak's dynamic backchannel serves
-  # in-cluster token/JWKS endpoints (see keycloak.yaml).
-  - name: OIDC_ISSUER_URL
-    value: http://localhost:8180/realms/sagarsetu
+  # This pod fetches the discovery document in-cluster. The browser uses the
+  # public issuer (OIDC_ISSUER_URL, per environment). Keycloak's dynamic
+  # backchannel serves in-cluster token/JWKS endpoints (see keycloak.yaml).
   - name: OIDC_DISCOVERY_URL
     value: http://keycloak:8080/realms/sagarsetu
   - name: OIDC_CLIENT_ID
     value: moderation-web
-  - name: PUBLIC_URL
-    value: http://localhost:8088
   - name: MARTIN_URL
     value: http://martin:3000
 envFrom:
+  # Per environment (deploy/envs/<env>): OIDC_ISSUER_URL and PUBLIC_URL.
+  - configMapRef:
+      name: moderation-web-urls
   - secretRef:
       name: moderation-web-oidc   # OIDC_CLIENT_SECRET, SESSION_KEY
 

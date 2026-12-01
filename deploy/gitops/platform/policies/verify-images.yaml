@@ -1,0 +1,49 @@
+# Only images built and signed by this repo's own GitHub Actions workflow on
+# main may run as SagarSetu services. Signing is keyless (Sigstore): the
+# certificate binds the signature to the workflow identity below, and the
+# signature is in the public Rekor log. No key exists that could leak.
+# Tags are rewritten to the verified digest, so what runs is what was checked.
+# Autogen is off: Pods are verified (and mutated) directly, so Deployments in
+# Git never differ from the live objects Argo CD compares against.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-sagarsetu-images
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration: {timeoutSeconds: 15}
+  evaluation:
+    background: {enabled: false}
+  autogen:
+    podControllers: {controllers: []}
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - {key: sagarsetu.org/env, operator: Exists}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "ghcr.io/gh-owner/sagarsetu/*"
+  validationConfigurations:
+    mutateDigest: true
+    verifyDigest: true
+    required: true
+  attestors:
+    - name: github
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/gh-owner/gh-repo/.github/workflows/images.yml@refs/heads/main
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.github])).all(e, e > 0)
+      message: >-
+        SagarSetu images must be signed by this repo's images workflow on main
+        (keyless, Sigstore).

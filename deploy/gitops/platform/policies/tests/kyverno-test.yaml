@@ -1,0 +1,22 @@
+# Kyverno CLI tests: `task policy:test`. Every policy has passing and failing
+# examples; pods outside SagarSetu namespaces are not matched at all.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sagarsetu-policies
+policies:
+  - ../workload-rules.yaml
+resources:
+  - resources.yaml
+variables: values.yaml
+results:
+  - {policy: sagarsetu-allowed-registries, isValidatingPolicy: true, kind: Pod, resources: [good-own-image, good-third-party, good-digest, bad-latest, bad-no-limits, bad-escalation], result: pass}
+  - {policy: sagarsetu-allowed-registries, isValidatingPolicy: true, kind: Pod, resources: [bad-registry, bad-init-container, bad-untagged], result: fail}
+  - {policy: sagarsetu-pinned-images, isValidatingPolicy: true, kind: Pod, resources: [good-own-image, good-third-party, good-digest, bad-registry, bad-no-limits, bad-escalation, bad-init-container], result: pass}
+  - {policy: sagarsetu-pinned-images, isValidatingPolicy: true, kind: Pod, resources: [bad-latest, bad-untagged], result: fail}
+  - {policy: sagarsetu-memory-limits, isValidatingPolicy: true, kind: Pod, resources: [good-own-image, good-third-party, good-digest, bad-registry, bad-latest, bad-untagged, bad-escalation, bad-init-container], result: pass}
+  - {policy: sagarsetu-memory-limits, isValidatingPolicy: true, kind: Pod, resources: [bad-no-limits], result: fail}
+  - {policy: sagarsetu-no-privilege-escalation, isValidatingPolicy: true, kind: Pod, resources: [good-own-image, good-third-party, good-digest, bad-registry, bad-latest, bad-untagged, bad-no-limits, bad-init-container], result: pass}
+  - {policy: sagarsetu-no-privilege-escalation, isValidatingPolicy: true, kind: Pod, resources: [bad-escalation], result: fail}
+  - {policy: sagarsetu-run-as-non-root, isValidatingPolicy: true, kind: Pod, resources: [good-own-image, good-third-party, bad-no-limits, bad-init-container], result: pass}
+  - {policy: sagarsetu-run-as-non-root, isValidatingPolicy: true, kind: Pod, resources: [bad-escalation], result: fail}

@@ -1,0 +1,150 @@
+# Oracle Cloud tasks (included as `cloud:` from the root Taskfile).
+#
+# Order, first time:
+#   task cloud:infra:apply-until-capacity   OpenTofu creates the network + VM (retries "out of capacity")
+#   task cloud:configure REPO=Owner/Repo DOMAIN=<ip-dashed>.sslip.io   then commit and push
+#   task cloud:tunnel                        (separate terminal) SSH tunnel to the Kubernetes API
+#   task cloud:kubeconfig                    fetch the kubeconfig once
+#   task cloud:bootstrap                     Argo CD + SOPS key + root app; GitOps takes over
+#
+# Needs: ~/.oci/config (API key), TF_VAR_state_passphrase in the environment,
+# infra/oci/terraform.tfvars (from the .example), and ~/.sagarsetu/age keys.
+version: "3"
+
+vars:
+  TF_DIR: infra/oci
+  KUBECONFIG_FILE: '{{.USER_HOME}}/.kube/sagarsetu-oci.yaml'
+  TUNNEL_PORT: "16443"
+  ARGOCD_CHART_VERSION: 10.20.0
+  NODE_IP:
+    sh: tofu -chdir=infra/oci output -raw public_ip 2>/dev/null || echo ""
+
+tasks:
+  infra:init:
+    desc: Initialise OpenTofu (providers from the lock file)
+    dir: '{{.TF_DIR}}'
+    cmds: [tofu init -input=false]
+    status:
+      - test -d .terraform
+
+  infra:plan:
+    desc: Show what OpenTofu would change
+    dir: '{{.TF_DIR}}'
+    deps: [infra:init]
+    preconditions: &tfvars
+      - sh: test -f terraform.tfvars
+        msg: "copy infra/oci/terraform.tfvars.example to terraform.tfvars and fill it in"
+      - sh: test -n "$TF_VAR_state_passphrase"
+        msg: "set TF_VAR_state_passphrase (keep it in your password manager)"
+    cmds: [tofu plan -input=false]
+
+  infra:apply-until-capacity:
+    desc: >-
+      Create the network and VM, retrying every INTERVAL (default 10m) while
+      Oracle reports no Always Free capacity. Refuses any plan that deletes.
+    dir: '{{.TF_DIR}}'
+    deps: [infra:init]
+    preconditions: *tfvars
+    cmds:
+      - go run ../../tools/capacity-retry -dir . -interval {{.INTERVAL | default "10m"}}
+      - tofu output
+
+  infra:output:
+    desc: Show the node's IP, sslip.io domain and SSH commands
+    dir: '{{.TF_DIR}}'
+    cmds: [tofu output]
+
+  configure:
+    desc: Point the GitOps tree at your repo and domain, e.g. task cloud:configure REPO=Owner/SagarSetu DOMAIN=1-2-3-4.sslip.io
+    cmds:
+      - go run ./tools/gitopsctl configure {{if .REPO}}-repo {{.REPO}}{{end}} {{if .DOMAIN}}-domain {{.DOMAIN}}{{end}} {{if .FROM_DOMAIN}}-from-domain {{.FROM_DOMAIN}}{{end}}
+
+  release:
+    desc: Deploy an image tag to one environment, e.g. task cloud:release ENV=staging TAG=sha-1a2b3c4 (then commit)
+    requires:
+      vars: [ENV, TAG]
+    cmds:
+      - go run ./tools/gitopsctl release -env {{.ENV}} -tag {{.TAG}}
+
+  tunnel:
+    desc: Keep an SSH tunnel open to the k3s API (it is never exposed publicly)
+    preconditions:
+      - sh: test -n "{{.NODE_IP}}"
+        msg: "no node IP in the OpenTofu state yet"
+    cmds:
+      - ssh -N -o ExitOnForwardFailure=yes -L {{.TUNNEL_PORT}}:127.0.0.1:6443 ubuntu@{{.NODE_IP}}
+
+  kubeconfig:
+    desc: Fetch the cluster's kubeconfig (outside the repo), pointed at the SSH tunnel
+    preconditions:
+      - sh: test -n "{{.NODE_IP}}"
+        msg: "no node IP in the OpenTofu state yet"
+    cmds:
+      - ssh ubuntu@{{.NODE_IP}} "sudo cat /etc/rancher/k3s/k3s.yaml" > "{{.KUBECONFIG_FILE}}"
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" config set-cluster default --server=https://127.0.0.1:{{.TUNNEL_PORT}}
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" get nodes -o wide
+
+  age-key:
+    desc: Load the SOPS age identities into Argo CD's repo-server (Secret argocd/sops-age)
+    preconditions:
+      - sh: test -f "{{.AGE_DIR}}/cluster-keys.txt"
+        msg: "missing {{.AGE_DIR}}/cluster-keys.txt (the staging and prod identities, concatenated)"
+    cmds:
+      - >-
+        kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n argocd create secret generic sops-age
+        --from-file=keys.txt="{{.AGE_DIR}}/cluster-keys.txt" --dry-run=client -o yaml
+        | kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n argocd apply -f -
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n argocd rollout restart deploy/argocd-repo-server
+
+  bootstrap:
+    desc: Install Argo CD, load the SOPS key and hand the cluster to GitOps (the root app)
+    preconditions:
+      - sh: go run ./tools/gitopsctl check
+        msg: "placeholders remain: run task cloud:configure and cloud:release, commit and push first"
+    cmds:
+      - >-
+        helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm
+        --version {{.ARGOCD_CHART_VERSION}} --namespace argocd --create-namespace
+        --kubeconfig "{{.KUBECONFIG_FILE}}" -f deploy/gitops/bootstrap/argocd-values.yaml --wait --timeout 10m
+      - task: age-key
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f deploy/gitops/bootstrap/root.yaml
+      - echo "Argo CD is reconciling. Watch with task cloud:apps, UI with task cloud:argocd"
+
+  apps:
+    desc: Argo CD applications and their sync/health
+    cmds:
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n argocd get applications
+
+  argocd:
+    desc: Argo CD UI on http://localhost:8443 (admin password printed first)
+    cmds:
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d && echo
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n argocd port-forward svc/argocd-server 8443:80
+
+  fcm-secret:
+    desc: >-
+      Load the FCM service-account JSON (kept OUTSIDE the repo) into one
+      environment, e.g. task cloud:fcm-secret ENV=prod FCM_CREDENTIALS=D:/keys/fcm.json
+    requires:
+      vars: [ENV, FCM_CREDENTIALS]
+    preconditions:
+      - sh: test -f "{{.FCM_CREDENTIALS}}"
+        msg: "FCM_CREDENTIALS file not found: {{.FCM_CREDENTIALS}}"
+    cmds:
+      - >-
+        kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n sagarsetu-{{.ENV}} create secret generic fcm-credentials
+        --from-file=service-account.json="{{.FCM_CREDENTIALS}}" --dry-run=client -o yaml
+        | kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n sagarsetu-{{.ENV}} apply -f -
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n sagarsetu-{{.ENV}} rollout restart deploy/alerts
+
+  smoke:
+    desc: Run the in-cluster smoke test in one environment, e.g. task cloud:smoke ENV=staging
+    requires:
+      vars: [ENV]
+    vars:
+      K: kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n sagarsetu-{{.ENV}}
+    cmds:
+      - '{{.K}} delete job smoke-run --ignore-not-found --wait=true'
+      - '{{.K}} create job smoke-run --from=cronjob/smoke'
+      - '{{.K}} logs -f job/smoke-run --pod-running-timeout=3m'
+      - '{{.K}} wait --for=condition=complete job/smoke-run --timeout=20s'

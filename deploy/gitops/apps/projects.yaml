@@ -1,0 +1,44 @@
+# platform: cluster-wide operators and policy (cluster-scoped objects allowed).
+# sagarsetu: the application environments, confined to their namespaces and
+# unable to touch cluster-scoped objects, quotas or the gateway.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  description: Cluster platform (Argo CD, Gateway API, Traefik, cert-manager, Kyverno, CloudNativePG)
+  sourceRepos:
+    - https://github.com/gh-owner/gh-repo.git
+    - https://argoproj.github.io/argo-helm
+    - https://traefik.github.io/charts
+    - https://charts.jetstack.io
+    - https://kyverno.github.io/kyverno
+    - https://cloudnative-pg.github.io/charts
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: "*"}
+  clusterResourceWhitelist:
+    - {group: "*", kind: "*"}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: sagarsetu
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+spec:
+  description: SagarSetu staging and prod
+  sourceRepos:
+    - https://github.com/gh-owner/gh-repo.git
+    - https://nats-io.github.io/k8s/helm/charts/
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: sagarsetu-staging}
+    - {server: https://kubernetes.default.svc, namespace: sagarsetu-prod}
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - {group: "", kind: ResourceQuota}
+    - {group: "", kind: LimitRange}
+    - {group: "", kind: Namespace}

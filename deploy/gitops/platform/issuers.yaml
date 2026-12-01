@@ -1,0 +1,31 @@
+# Let's Encrypt via HTTP-01 through the Gateway (no DNS API needed, which
+# sslip.io could not offer anyway). Staging first while testing: production
+# has strict rate limits, and sslip.io is not on the Public Suffix List, so
+# every sslip.io user on the internet shares its weekly certificate budget.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: letsencrypt-staging-account}
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs:
+              - {name: public, namespace: traefik, kind: Gateway, sectionName: http}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: letsencrypt-prod-account}
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs:
+              - {name: public, namespace: traefik, kind: Gateway, sectionName: http}

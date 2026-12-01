@@ -1,0 +1,130 @@
+# Argo CD (chart argo-cd 10.20.0, app v3.6.3). Installed once by
+# `task cloud:bootstrap`, then managed by itself (apps/argocd.yaml).
+#
+# - Pull-based: CI never holds cluster credentials (ADR-0011). Argo CD reads
+#   the public repo over HTTPS; nothing in the cluster is reachable from CI.
+# - The UI and API are not exposed: use `kubectl port-forward`. No Dex, no
+#   notifications (not needed for one operator), so less memory.
+# - SOPS: the repo-server decrypts KSOPS generators with an age key from
+#   Secret sops-age (loaded by `task cloud:age-key`, never in Git; ADR-0008).
+
+global:
+  # Mixed-arch safe: every Argo CD image is multi-arch.
+  logging:
+    format: json
+
+dex:
+  enabled: false
+notifications:
+  enabled: false
+
+configs:
+  params:
+    # TLS ends at the port-forward; the server is never exposed.
+    server.insecure: true
+    # Applications in other namespaces are not needed.
+    application.namespaces: ""
+  cm:
+    # KSOPS runs as a kustomize exec plugin.
+    kustomize.buildOptions: "--enable-alpha-plugins --enable-exec"
+    # Polling stays the trigger (no inbound webhook to the cluster).
+    timeout.reconciliation: 180s
+    # Health for CloudNativePG clusters, so sync waves wait for a ready database.
+    resource.customizations.health.postgresql.cnpg.io_Cluster: |
+      hs = {}
+      if obj.status ~= nil and obj.status.phase ~= nil then
+        if obj.status.phase == "Cluster in healthy state" then
+          hs.status = "Healthy"
+        elseif string.find(obj.status.phase, "fail") or string.find(obj.status.phase, "Fail") then
+          hs.status = "Degraded"
+        else
+          hs.status = "Progressing"
+        end
+        hs.message = obj.status.phase
+        return hs
+      end
+      hs.status = "Progressing"
+      hs.message = "Waiting for the CNPG operator"
+      return hs
+    # Health for child Applications, so the root app's sync waves wait for
+    # operators (CRDs, webhooks) before syncing what depends on them.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+    # Status-only churn that would otherwise show as OutOfSync.
+    resource.exclusions: |
+      - apiGroups: ["kyverno.io", "reports.kyverno.io", "wgpolicyk8s.io"]
+        kinds: ["PolicyReport", "ClusterPolicyReport", "EphemeralReport", "ClusterEphemeralReport", "UpdateRequest"]
+        clusters: ["*"]
+  rbac:
+    policy.default: role:readonly
+
+controller:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 768Mi}
+
+server:
+  resources:
+    requests: {cpu: 20m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+redis:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+applicationSet:
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 192Mi}
+
+repoServer:
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  env:
+    - name: XDG_CONFIG_HOME
+      value: /.config
+    - name: SOPS_AGE_KEY_FILE
+      value: /.config/sops/age/keys.txt
+  volumes:
+    - name: custom-tools
+      emptyDir: {}
+    - name: sops-age
+      secret:
+        secretName: sops-age
+        # Starts without the key (KSOPS apps then fail to render, loudly),
+        # so the bootstrap order is not fragile.
+        optional: true
+  initContainers:
+    - name: install-ksops
+      # Multi-arch index digest, pinned.
+      image: viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334
+      command: ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
+      securityContext:
+        runAsNonRoot: true
+        # The image's user is the name "nonroot"; kubelet needs the number
+        # to prove it is not root.
+        runAsUser: 65532
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 64Mi}
+      volumeMounts:
+        - {mountPath: /custom-tools, name: custom-tools}
+  volumeMounts:
+    - {mountPath: /usr/local/bin/kustomize, name: custom-tools, subPath: kustomize}
+    - {mountPath: /usr/local/bin/ksops, name: custom-tools, subPath: ksops}
+    - {mountPath: /.config/sops/age, name: sops-age, readOnly: true}

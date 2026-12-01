@@ -1,0 +1,49 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: platform
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik
+  source:
+    repoURL: https://traefik.github.io/charts
+    chart: traefik
+    targetRevision: 43.0.0
+    helm:
+      releaseName: traefik
+      valuesObject:
+        deployment: {replicas: 1}
+        providers:
+          kubernetesIngress: {enabled: false}
+          kubernetesCRD: {enabled: false}
+          kubernetesGateway:
+            enabled: true
+            gatewayClass: traefik
+        # The Gateway and GatewayClass are ours (deploy/gitops/platform).
+        gateway: {enabled: false}
+        gatewayClass: {enabled: false}
+        api: {dashboard: false}
+        ingressRoute:
+          dashboard: {enabled: false}
+        ports:
+          web: {port: 8000, exposedPort: 80}
+          websecure: {port: 8443, exposedPort: 443}
+        service:
+          spec:
+            type: LoadBalancer
+            # Keep the real client IP (rate limiting and abuse handling).
+            externalTrafficPolicy: Local
+        log: {format: json}
+        accessLog: {enabled: true, format: json}
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 256Mi}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]

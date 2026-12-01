@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars (gitignored) and fill in. None of these values is a
+# credential: the API signing key stays in ~/.oci/, and the state passphrase
+# comes from the TF_VAR_state_passphrase environment variable.
+region           = "ap-hyderabad-1"
+tenancy_ocid     = "ocid1.tenancy.oc1..replace-me"
+compartment_ocid = "ocid1.compartment.oc1..replace-me"
+
+# Your public IP as a /32 (e.g. from https://ifconfig.me). SSH is open to these only.
+admin_cidrs = ["198.51.100.7/32"]
+
+# Public half of an SSH key pair kept outside the repo.
+ssh_public_key_path = "~/.ssh/sagarsetu_oci.pub"
+
+# Optional: email for the any-spend tripwire budget.
+budget_alert_email = ""

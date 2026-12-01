@@ -1,0 +1,24 @@
+# The platform every environment runs: PostgreSQL + PostGIS (CNPG), Garage,
+# tusd, Martin, Keycloak, the migration Job and the smoke-test template.
+# No namespace and no secrets here: each environment (deploy/envs/<env>)
+# sets its namespace, hostnames and credentials. NATS is a Helm chart
+# (values in nats-values.yaml), rendered by Tilt locally and by Argo CD in
+# the cloud. Our own services use deploy/helm/sagarsetu-service.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs: {app.kubernetes.io/part-of: sagarsetu}
+    includeSelectors: false
+resources:
+  - postgres.yaml
+  - garage.yaml
+  - tusd.yaml
+  - martin.yaml
+  - keycloak.yaml
+  - migrate.yaml
+  - smoke.yaml
+configMapGenerator:
+  - name: keycloak-realm
+    files: [sagarsetu-realm.json]
+    options:
+      disableNameSuffixHash: true

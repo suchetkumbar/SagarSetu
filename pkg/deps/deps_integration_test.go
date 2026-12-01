@@ -24,7 +24,7 @@ import (
 	"sagarsetu/pkg/garage"
 )
 
-// Pinned to match deploy/local. Renovate keeps these in step.
+// Pinned to match deploy/base. Renovate keeps these in step.
 const (
 	postgisImage = "ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie"
 	natsImage    = "nats:2.15.3-alpine"

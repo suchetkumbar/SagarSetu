@@ -29,24 +29,21 @@ if not os.path.exists(SECRETS):
 # It also means `tilt down` never deletes the namespace (or its PVCs).
 k8s_yaml(SECRETS)
 
-watch_file('deploy/local/infra/sagarsetu-realm.json')
-k8s_yaml(local(
-    'kubectl create configmap keycloak-realm -n %s --from-file=deploy/local/infra/sagarsetu-realm.json --dry-run=client -o yaml' % NS,
-    quiet=True,
-))
+# Platform manifests shared with the cloud environments (deploy/base), with the
+# local overlay (namespace only). Tilt groups the objects into resources below.
+k8s_yaml(kustomize('deploy/envs/local'))
 
 k8s_resource(
     new_name='platform-config',
     objects=[
-        'garage-secrets:secret', 's3-credentials:secret', 'keycloak-db:secret',
+        'garage-secrets:secret', 's3-credentials:secret', 'keycloak-db:secret', 'martin-db:secret',
         'keycloak-admin:secret', 'keycloak-realm-secrets:secret', 'moderation-web-oidc:secret', 'push-token-key:secret',
-        'keycloak-realm:configmap', 'garage-config:configmap',
+        'keycloak-realm:configmap', 'garage-config:configmap', 'moderation-web-urls:configmap',
     ],
     labels=['platform'],
 )
 
 # ---------- PostgreSQL + PostGIS (CloudNativePG) ----------
-k8s_yaml('deploy/local/infra/postgres.yaml')
 k8s_resource(
     new_name='postgres',
     objects=['pg:cluster', 'keycloak:database'],
@@ -66,9 +63,9 @@ def in_namespace(yaml, ns):
         o['metadata']['namespace'] = ns
     return encode_yaml_stream(objs)
 
-watch_file('deploy/local/infra/nats-values.yaml')
+watch_file('deploy/base/nats-values.yaml')
 k8s_yaml(in_namespace(local(
-    'helm template nats nats --repo https://nats-io.github.io/k8s/helm/charts/ --version %s --namespace %s --skip-tests -f deploy/local/infra/nats-values.yaml'
+    'helm template nats nats --repo https://nats-io.github.io/k8s/helm/charts/ --version %s --namespace %s --skip-tests -f deploy/base/nats-values.yaml'
     % (NATS_CHART_VERSION, NS),
     quiet=True,
 ), NS))
@@ -76,26 +73,21 @@ k8s_resource('nats', resource_deps=['platform-config'], labels=['platform'])
 
 # ---------- Garage object storage ----------
 docker_build('sagarsetu/garage-bootstrap', '.', build_args={'CMD': 'tools/garage-bootstrap'})
-k8s_yaml('deploy/local/infra/garage.yaml')
 k8s_resource('garage', resource_deps=['platform-config'], labels=['platform'])
 k8s_resource('garage-bootstrap', resource_deps=['garage'], labels=['platform'])
 
 # ---------- tusd, Martin, Keycloak ----------
-k8s_yaml('deploy/local/infra/tusd.yaml')
 # tusd authorises every upload through api's internal hook endpoint.
 k8s_resource('tusd', resource_deps=['garage-bootstrap', 'api'], labels=['platform'], port_forwards=['1080:1080'])
 
-k8s_yaml('deploy/local/infra/martin.yaml')
 # Martin discovers tile sources (the incidents_map view) at start-up, so it
 # must start after the migrations.
 k8s_resource('martin', objects=['martin-config:configmap'], resource_deps=['db-migrate'], labels=['platform'])
 
-k8s_yaml('deploy/local/infra/keycloak.yaml')
 k8s_resource('keycloak', resource_deps=['postgres'], labels=['platform'], port_forwards=['8180:8080'])
 
 # ---------- database migrations ----------
 docker_build('sagarsetu/migrate', '.', build_args={'CMD': 'tools/migrate'})
-k8s_yaml('deploy/local/migrate.yaml')
 k8s_resource('db-migrate', resource_deps=['postgres'], labels=['platform'])
 
 # ---------- SagarSetu services ----------
@@ -122,7 +114,6 @@ for svc, (deps, pf) in SERVICES.items():
 
 # ---------- acceptance: smoke test (platform health + end-to-end core loop) ----------
 docker_build('sagarsetu/smoke', '.', build_args={'CMD': 'tools/smoke'})
-k8s_yaml('deploy/local/smoke.yaml')
 k8s_resource('smoke', new_name='smoke-template', labels=['tests'], resource_deps=['platform-config'])
 local_resource(
     'smoke-test',

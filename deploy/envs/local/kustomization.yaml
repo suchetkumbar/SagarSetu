@@ -1,0 +1,15 @@
+# Local (k3d) environment, deployed by Tilt. Credentials come from
+# deploy/local/.generated/secrets.yaml (tools/devsecrets), which Tilt applies
+# separately because it lives outside this directory and is never committed.
+# Browsers reach the console and Keycloak through Tilt's port-forwards.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sagarsetu
+resources:
+  - ../../base
+configMapGenerator:
+  - name: moderation-web-urls
+    options: {disableNameSuffixHash: true}
+    literals:
+      - OIDC_ISSUER_URL=http://localhost:8180/realms/sagarsetu
+      - PUBLIC_URL=http://localhost:8088

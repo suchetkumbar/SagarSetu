@@ -4,7 +4,6 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: smoke
-  namespace: sagarsetu
   labels: {app.kubernetes.io/name: smoke, app.kubernetes.io/part-of: sagarsetu}
 spec:
   suspend: true

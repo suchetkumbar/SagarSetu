@@ -1,0 +1,57 @@
+# Staging cannot starve prod: each environment has a hard memory ceiling.
+# Sized from the rendered manifests (sum of limits per environment, about
+# 3.6 GiB) plus headroom for rolling updates and Jobs. CPU is not limited
+# (ADR-0009); CPU requests only set scheduling priority.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: env-ceiling
+  namespace: sagarsetu-staging
+spec:
+  hard:
+    requests.memory: 2Gi
+    limits.memory: 5Gi
+    pods: "40"
+    persistentvolumeclaims: "10"
+    requests.storage: 20Gi
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: env-ceiling
+  namespace: sagarsetu-prod
+spec:
+  hard:
+    requests.memory: 3Gi
+    limits.memory: 6Gi
+    pods: "40"
+    persistentvolumeclaims: "10"
+    requests.storage: 40Gi
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+# Defaults for containers that do not declare resources (e.g. operator-made
+# Jobs), so the quota above never rejects them for missing limits.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: sagarsetu-staging
+spec:
+  limits:
+    - type: Container
+      default: {memory: 128Mi}
+      defaultRequest: {cpu: 10m, memory: 32Mi}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: sagarsetu-prod
+spec:
+  limits:
+    - type: Container
+      default: {memory: 128Mi}
+      defaultRequest: {cpu: 10m, memory: 32Mi}

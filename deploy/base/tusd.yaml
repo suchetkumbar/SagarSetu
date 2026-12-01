@@ -7,7 +7,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: tusd
-  namespace: sagarsetu
   labels: {app.kubernetes.io/name: tusd, app.kubernetes.io/part-of: sagarsetu}
 spec:
   selector: {app.kubernetes.io/name: tusd}
@@ -18,8 +17,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: tusd
-  namespace: sagarsetu
   labels: {app.kubernetes.io/name: tusd, app.kubernetes.io/part-of: sagarsetu}
+  annotations:
+    # Argo CD: after the wave-1 Jobs (schema for Martin, buckets for tusd).
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 1
   selector:
@@ -49,6 +50,9 @@ spec:
             - -max-size=52428800 # 50 MiB; the app compresses media before upload
             - -disable-download # media is served only after processing, never raw
             - -expose-metrics=true
+            # Upload URLs must carry the public https host from the gateway's
+            # X-Forwarded-* headers (only the gateway routes to tusd).
+            - -behind-proxy
             - -hooks-http=http://api:8081/internal/tusd/hooks
             - -hooks-enabled-events=pre-create,pre-finish,post-finish
             - -hooks-http-retry=3

@@ -1,0 +1,12 @@
+# Cluster-wide platform objects that depend on the operators' CRDs
+# (Gateway API, cert-manager, Kyverno). Synced after them (apps/platform.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespaces.yaml
+  - quotas.yaml
+  - gateway.yaml
+  - issuers.yaml
+  - certificates.yaml
+  - policies/verify-images.yaml
+  - policies/workload-rules.yaml

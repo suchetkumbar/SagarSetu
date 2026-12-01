@@ -21,10 +21,27 @@ config:
   monitor:
     enabled: true
     port: 8222
+# The image runs as root unless told otherwise, and the chart sets no
+# securityContext. Kyverno (cloud) denies privilege escalation, and every
+# workload should be non-root anyway; fsGroup makes the JetStream volume
+# writable for UID 1000.
+podTemplate:
+  merge:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
 container:
   image:
     tag: 2.15.3-alpine
   merge:
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: ["ALL"]}
     resources:
       requests:
         cpu: 20m

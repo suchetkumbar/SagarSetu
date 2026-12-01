@@ -1,0 +1,40 @@
+# staging, on the Oracle node, deployed by Argo CD (sagarsetu-staging-platform).
+# Hostnames use example.invalid until `task cloud:configure DOMAIN=...`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sagarsetu-staging
+resources:
+  - ../../base
+  - routes.yaml
+# Credentials: SOPS-encrypted in Git, decrypted by KSOPS inside Argo CD.
+generators:
+  - secrets-generator.yaml
+configMapGenerator:
+  - name: moderation-web-urls
+    options: {disableNameSuffixHash: true}
+    literals:
+      - OIDC_ISSUER_URL=https://auth.staging.example.invalid/realms/sagarsetu
+      - PUBLIC_URL=https://console.staging.example.invalid
+# Same tag as release.yaml (task cloud:release keeps them in step).
+images:
+  - {name: sagarsetu/migrate, newName: ghcr.io/gh-owner/sagarsetu/migrate, newTag: sha-unset}
+  - {name: sagarsetu/smoke, newName: ghcr.io/gh-owner/sagarsetu/smoke, newTag: sha-unset}
+  - {name: sagarsetu/garage-bootstrap, newName: ghcr.io/gh-owner/sagarsetu/garage-bootstrap, newTag: sha-unset}
+patches:
+  - target: {kind: Deployment, name: keycloak}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: keycloak
+      spec:
+        template:
+          spec:
+            containers:
+              - name: keycloak
+                env:
+                  - {name: KC_HOSTNAME, value: "https://auth.staging.example.invalid"}
+                  - {name: MODERATION_WEB_URL, value: "https://console.staging.example.invalid"}
+  - target: {kind: Cluster, name: pg}
+    patch: |-
+      - {op: replace, path: /spec/storage/size, value: 2Gi}

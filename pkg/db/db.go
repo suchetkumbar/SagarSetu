@@ -157,3 +157,33 @@ func Since(ctx context.Context, pool *pgxpool.Pool, t time.Time) (int, error) {
 	err := pool.QueryRow(ctx, `SELECT count(*) FROM reports WHERE received_at >= $1`, t).Scan(&n)
 	return n, err
 }
+
+// TilesReaderRole is the database role whose members (Martin) may read the
+// public map layer and nothing else. CloudNativePG creates it as a NOLOGIN
+// role, with the login role "martin" as a member (deploy/base/postgres.yaml).
+const TilesReaderRole = "tiles_reader"
+
+// EnsureGrants gives TilesReaderRole read access to incidents_map only: the
+// aggregated incident layer, never reports.location_precise or device
+// locations. It is idempotent and runs after every migration, so a role
+// created after the schema (or a new view) still gets its grant. Without the
+// role (e.g. a bare test database) it does nothing and reports false.
+func EnsureGrants(ctx context.Context, pool *pgxpool.Pool) (granted bool, err error) {
+	var exists bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, TilesReaderRole).Scan(&exists); err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, nil
+	}
+	// Identifiers are constants, not input.
+	for _, stmt := range []string{
+		`GRANT USAGE ON SCHEMA public TO ` + TilesReaderRole,
+		`GRANT SELECT ON incidents_map TO ` + TilesReaderRole,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			return false, fmt.Errorf("%s: %w", stmt, err)
+		}
+	}
+	return true, nil
+}

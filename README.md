@@ -4,7 +4,7 @@
 
 Built for Smart India Hackathon problem SIH25039 (INCOIS, Ministry of Earth Sciences) as a DevOps/SRE portfolio project. The platform is designed for the moment traffic peaks: during a cyclone, while networks and infrastructure are failing.
 
-> **Status: Phase 2 complete.** Reports from phones (offline-first, signed, exactly once) are grouped into incidents with hotspot scores. Officials log in to a moderation console, verify incidents and issue alerts, and the push reaches phones in the affected area, in their language, and no others. Next: cloud deployment and GitOps, then CI/CD, observability, and load and chaos testing.
+> **Status: Phase 2 complete.** Reports from phones (offline-first, signed, exactly once) are grouped into incidents with hotspot scores. Officials log in to a moderation console, verify incidents and issue alerts, and the push reaches phones in the affected area, in their language, and no others. The cloud platform (OpenTofu, k3s, Argo CD GitOps, Gateway API with TLS, signed images enforced by Kyverno, SOPS secrets) is written and rehearsed on a local k3s cluster; it goes live on Oracle Cloud as soon as Always Free capacity is granted. Then: CI/CD, observability, and load and chaos testing.
 
 ## Architecture
 
@@ -44,7 +44,9 @@ Key design choices:
 | Map tiles | Martin 1.16 |
 | Moderator auth | Keycloak 26 (OIDC) |
 | Local platform | k3d (k3s), Tilt, Helm, Task |
-| Delivery (planned) | GitHub Actions (amd64 + native arm64 runners), GHCR, Cosign keyless signing (Sigstore), SLSA provenance attestations, Syft, Trivy, Semgrep, CodeQL, Gitleaks, Renovate, OpenSSF Scorecard, Argo CD |
+| Cloud | Oracle Always Free ARM (2 OCPU / 12 GB), OpenTofu, k3s, Argo CD (app-of-apps, staging and prod), Gateway API on Traefik, cert-manager (Let's Encrypt), Kyverno CEL policies, SOPS + age |
+| Supply chain | GitHub Actions multi-arch builds, GHCR, cosign keyless signing (Sigstore), SBOM and build provenance; only images signed by this repo's workflow on main are admitted |
+| Delivery (planned) | Trivy, Semgrep, CodeQL, Gitleaks in CI, Renovate, OpenSSF Scorecard, canary releases with automatic rollback |
 | Edge (planned) | Cloudflare free tier: DNS, Pages (lite map), Workers (failover watchdog), Tunnel |
 
 ## Run it locally
@@ -73,6 +75,9 @@ task up       # create the cluster, deploy everything, run the acceptance check
 | `task android:e2e` | On a running emulator or device: the airplane-mode acceptance test, then a database check |
 | `task e2e:moderation` | With `task dev` running: Keycloak login (PKCE), verify an incident, issue an alert through the console |
 | `task fcm:secret FCM_CREDENTIALS=<path>` | Load an FCM service-account JSON (kept outside the repo) so alerts are really pushed; without it, alerts are logged instead |
+| `task gitops:validate` | Render the cloud environments exactly as Argo CD does (SOPS-decrypted in memory) and validate every object, CRDs included; then the policy tests |
+| `task policy:test` | Kyverno policy tests: good and bad example pods for every rule |
+| `task cloud:...` | Oracle: create the VM (retrying until capacity is granted), tunnel, bootstrap Argo CD, release an image tag to an environment |
 
 While `task dev` runs, these are port-forwarded: the API on http://localhost:8090, tusd on http://localhost:1080, the moderation console on http://localhost:8088 (sign in as `moderator.dev`; the generated password is in the `keycloak-realm-secrets` Secret), and Keycloak on http://localhost:8180.
 
@@ -86,7 +91,12 @@ tools/           smoke test, migrations, Garage bootstrap, local secret generato
 contracts/       OpenAPI spec for the public API (tested against server validation)
 tests/          cross-component integration tests (Testcontainers)
 deploy/helm/     one generic service chart (schema-enforced limits) + per-service values
-deploy/local/    k3d cluster config and local platform manifests
+deploy/base/     the platform every environment runs (Postgres, Garage, tusd, Martin, Keycloak, migrations)
+deploy/envs/     local, staging and prod overlays; cloud credentials are SOPS-encrypted
+deploy/gitops/   Argo CD app-of-apps, Gateway, TLS issuers, quotas, Kyverno policies and their tests
+deploy/local/    k3d cluster config
+infra/oci/       OpenTofu for the Oracle VM and network (encrypted state), cloud-init for k3s
+.github/         image build: multi-arch, keyless-signed, with provenance
 Dockerfile       one multi-arch build for every Go binary
 Tiltfile         local dev orchestration
 Taskfile.yml     every common command
@@ -97,7 +107,7 @@ Taskfile.yml     every common command
 1. **Foundations.** Local platform, health checks, multi-arch builds *(done)*
 2. **Offline-first report loop.** Android outbox and sync, signed payloads, idempotent intake, resumable media *(done)*
 3. **Moderation and alerts.** Spatio-temporal clustering, moderation console, area-targeted push in each phone's language *(done)*
-4. Cloud platform on Oracle ARM: OpenTofu, k3s, Argo CD GitOps, Kyverno, signed images
+4. **Cloud platform on Oracle ARM.** OpenTofu, k3s, Argo CD GitOps, Gateway API with TLS, Kyverno-enforced signed images, SOPS *(built and rehearsed; going live when Oracle capacity is granted)*
 5. CI/CD and mobile delivery: SBOMs, scans, attestations, canary with automatic rollback, Maestro
 6. Observability and SLOs: traces from tap to map, burn-rate alerts, runbooks
 7. Surviving the surge: k6 cyclone-surge profile, KEDA autoscaling, load shedding

@@ -1,0 +1,55 @@
+#cloud-config
+# First-boot bootstrap for the single k3s node. Everything after this
+# (gateway, cert-manager, Kyverno, operators, the app) is installed by Argo CD
+# from Git; see deploy/gitops. Logs: /var/log/cloud-init-output.log.
+
+package_update: true
+package_upgrade: true
+packages:
+  - curl
+  - jq
+  - unattended-upgrades
+ssh_pwauth: false
+disable_root: true
+timezone: Etc/UTC
+
+write_files:
+  # k3s server configuration. Traefik and the Gateway API CRDs are installed
+  # by Argo CD with pinned versions instead of the bundled ones; ServiceLB
+  # (klipper) stays and binds the gateway's 80/443 on the node.
+  - path: /etc/rancher/k3s/config.yaml
+    permissions: "0600"
+    content: |
+      write-kubeconfig-mode: "0600"
+      disable:
+        - traefik
+        # k3s bundles Gateway API CRDs (v1.6 in k3s v1.37) and would fight
+        # Argo CD's pinned v1.7.0 for ownership, downgrading them.
+        - gateway-api-crd
+      secrets-encryption: true
+      # Memory kept back from pods for the OS and k3s itself, and eviction
+      # before the kernel OOM killer has to act.
+      kubelet-arg:
+        - "system-reserved=cpu=100m,memory=512Mi"
+        - "kube-reserved=cpu=100m,memory=512Mi"
+        - "eviction-hard=memory.available<300Mi,nodefs.available<10%"
+        - "max-pods=150"
+  # Security updates only, never an unattended reboot of the only node.
+  - path: /etc/apt/apt.conf.d/52sagarsetu-unattended
+    content: |
+      Unattended-Upgrade::Allowed-Origins { "$${distro_id}:$${distro_codename}-security"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+
+runcmd:
+  # Oracle's Ubuntu images end INPUT and FORWARD with REJECT rules. FORWARD
+  # REJECT breaks pod networking, and INPUT REJECT blocks 80/443. The VCN
+  # security list is the firewall instead (SSH from admin CIDRs, 80/443 only).
+  - iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited || true
+  - iptables -D FORWARD -j REJECT --reject-with icmp-host-prohibited || true
+  - netfilter-persistent save || true
+  # Pinned k3s, from a pinned and checksummed installer.
+  - curl -sfL -o /tmp/k3s-install.sh "https://raw.githubusercontent.com/k3s-io/k3s/${k3s_version_url}/install.sh"
+  - echo "${k3s_install_sha256}  /tmp/k3s-install.sh" | sha256sum -c -
+  - INSTALL_K3S_VERSION="${k3s_version}" INSTALL_K3S_EXEC="server" sh /tmp/k3s-install.sh
+  - rm -f /tmp/k3s-install.sh
+  - touch /var/lib/sagarsetu-bootstrap-done

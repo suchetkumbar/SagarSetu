@@ -1,0 +1,22 @@
+# One namespace per cloud environment on the single node (ADR-0009).
+# Pod Security Admission enforces "baseline" and warns on "restricted"; the
+# stricter rules are Kyverno policies (policies/), which can be tested.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sagarsetu-staging
+  labels:
+    app.kubernetes.io/part-of: sagarsetu
+    sagarsetu.org/env: staging
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sagarsetu-prod
+  labels:
+    app.kubernetes.io/part-of: sagarsetu
+    sagarsetu.org/env: prod
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

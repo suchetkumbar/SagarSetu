@@ -1,0 +1,149 @@
+# Build every SagarSetu image for linux/amd64 + linux/arm64, push to GHCR,
+# sign it keylessly with Sigstore and attach SLSA build provenance.
+#
+# - Pull requests build only: no push, no signing, no secrets, no write token.
+# - On main, each image is signed by digest. Kyverno in the cluster admits
+#   only images whose Sigstore certificate names THIS workflow on main
+#   (deploy/gitops/platform/policies/verify-images.yaml), so renaming this
+#   file or its trigger means updating that policy too.
+# - Tags: sha-<7-char commit> (what environments pin) and main (moving).
+# - Actions are pinned by commit SHA; Renovate keeps them current.
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "go.mod"
+      - "go.sum"
+      - "pkg/**"
+      - "services/**"
+      - "tools/**"
+      - "Dockerfile"
+      - ".github/workflows/images.yml"
+  pull_request:
+    paths:
+      - "go.mod"
+      - "go.sum"
+      - "pkg/**"
+      - "services/**"
+      - "tools/**"
+      - "Dockerfile"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push to GHCR (main only; PRs never log in)
+      id-token: write # Sigstore keyless signing (main only)
+      attestations: write # build provenance (main only)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: api, cmd: services/api}
+          - {name: ingest-worker, cmd: services/ingest-worker}
+          - {name: media-worker, cmd: services/media-worker}
+          - {name: cluster-worker, cmd: services/cluster-worker}
+          - {name: alerts, cmd: services/alerts}
+          - {name: moderation-web, cmd: services/moderation-web}
+          - {name: migrate, cmd: tools/migrate}
+          - {name: smoke, cmd: tools/smoke}
+          - {name: garage-bootstrap, cmd: tools/garage-bootstrap}
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image name
+        id: meta
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"   # GHCR names must be lowercase
+          echo "image=ghcr.io/${owner}/sagarsetu/${NAME}" >> "$GITHUB_OUTPUT"
+          echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push on main)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            CMD=${{ matrix.cmd }}
+            VERSION=sha-${{ steps.meta.outputs.short }}
+            COMMIT=${{ github.sha }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.image }}:sha-${{ steps.meta.outputs.short }}
+            ${{ steps.meta.outputs.image }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+          # SBOM and provenance attestations stored with the image.
+          sbom: ${{ env.PUBLISH == 'true' }}
+          provenance: ${{ env.PUBLISH == 'true' && 'mode=max' || 'false' }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=gha,mode=max,scope={0}', matrix.name) || '' }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: env.PUBLISH == 'true'
+
+      - name: Sign (keyless, by digest)
+        if: env.PUBLISH == 'true'
+        env:
+          REF: ${{ steps.meta.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$REF"
+
+      - name: Build provenance attestation
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Summary
+        if: env.PUBLISH == 'true'
+        env:
+          NAME: ${{ matrix.name }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          SHORT: ${{ steps.meta.outputs.short }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          tick='`'
+          {
+            echo "### ${NAME}"
+            echo "- ${tick}${IMAGE}:sha-${SHORT}${tick}"
+            echo "- digest ${tick}${DIGEST}${tick}, signed keyless"
+            echo "- verify: ${tick}cosign verify ${IMAGE}@${DIGEST} --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/images.yml@refs/heads/main${tick}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,12 +1,13 @@
 # Keycloak: OIDC provider for moderators only. Reporters never get accounts;
 # they are identified by a device keypair.
-# Locally: start-dev with an imported realm, backed by CNPG Postgres (not H2),
-# so the database wiring matches the cluster setup.
+# Runs in production mode ("start") everywhere, backed by CNPG Postgres, so
+# local and cloud behave the same. TLS ends at the gateway; Keycloak serves
+# plain HTTP behind it.
+# Environments patch KC_HOSTNAME and MODERATION_WEB_URL.
 apiVersion: v1
 kind: Service
 metadata:
   name: keycloak
-  namespace: sagarsetu
   labels: {app.kubernetes.io/name: keycloak, app.kubernetes.io/part-of: sagarsetu}
 spec:
   selector: {app.kubernetes.io/name: keycloak}
@@ -18,7 +19,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: keycloak
-  namespace: sagarsetu
   labels: {app.kubernetes.io/name: keycloak, app.kubernetes.io/part-of: sagarsetu}
 spec:
   replicas: 1
@@ -38,7 +38,7 @@ spec:
       containers:
         - name: keycloak
           image: quay.io/keycloak/keycloak:26.8.2
-          args: ["start-dev", "--import-realm"]
+          args: ["start", "--import-realm"]
           env:
             - {name: KC_DB, value: postgres}
             - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: bootstrap-admin}
@@ -51,12 +51,17 @@ spec:
             - {name: KC_METRICS_ENABLED, value: "true"}
             - {name: KC_HTTP_ENABLED, value: "true"}
             - {name: KC_HOSTNAME_STRICT, value: "false"}
-            # Browsers reach Keycloak via the port-forward and pods via the
+            # Browsers reach Keycloak at its public URL and pods via the
             # Service. Tokens are issued for the public URL, while backchannel
             # endpoints (token, JWKS) follow the request host, so in-cluster
             # calls stay in-cluster.
             - {name: KC_HOSTNAME, value: "http://localhost:8180"}
             - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+            # Trust X-Forwarded-* (the gateway sets them; only it can reach the pod
+            # once the NetworkPolicy lands).
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            # The console's URL, substituted into the realm's redirect URIs.
+            - {name: MODERATION_WEB_URL, value: "http://localhost:8088"}
             - {name: KC_LOG_CONSOLE_OUTPUT, value: json}
             # Heap sized from the container limit; Keycloak is the largest
             # always-on component, so it gets an explicit cap.

@@ -45,3 +45,12 @@ google-services.json
 # FCM server credentials (service account): a real secret, never committed
 *firebase-adminsdk*.json
 fcm-service-account*.json
+
+# OpenTofu (from Phase 3): state is encrypted, but stays local anyway
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+terraform.tfvars
+crash.log

@@ -1,6 +1,7 @@
 // Command migrate applies database migrations (pkg/db/migrations) and exits.
-// It runs as a Job before the workers start (Tilt locally; an Argo CD PreSync
+// It runs as a Job before the workers start (Tilt locally; an Argo CD Sync
 // hook in the cloud). Concurrent runs are safe because of an advisory lock.
+// Afterwards it (re)applies the read-only grant for Martin's role.
 package main
 
 import (
@@ -34,6 +35,12 @@ func main() {
 				log.Info("applied", slog.String("migration", r.Source.Path), slog.Duration("took", r.Duration))
 			}
 			log.Info("schema up to date", slog.Int("applied", len(results)))
+			granted, err := db.EnsureGrants(ctx, pool)
+			if err != nil {
+				log.Error("grant tile reader access", slog.Any("err", err))
+				os.Exit(1)
+			}
+			log.Info("tile reader grants", slog.Bool("role_present", granted))
 			return
 		}
 		log.Warn("migrate failed, retrying", slog.Any("err", err))

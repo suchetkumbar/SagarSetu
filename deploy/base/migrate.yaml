@@ -1,10 +1,15 @@
 # Applies pkg/db/migrations before the workers start. Idempotent, and guarded
-# by an advisory lock. In the cloud this becomes an Argo CD PreSync hook.
+# by an advisory lock. Under Argo CD it is a Sync hook (recreated on every
+# sync, so a new image tag never hits the Job's immutable spec), in wave 1:
+# after Postgres is healthy, before Martin (wave 2) needs the schema.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: db-migrate
-  namespace: sagarsetu
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
   labels: {app.kubernetes.io/name: db-migrate, app.kubernetes.io/part-of: sagarsetu}
 spec:
   backoffLimit: 3

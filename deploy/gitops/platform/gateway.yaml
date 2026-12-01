@@ -1,0 +1,119 @@
+# The public entry point: one Gateway, implemented by Traefik (traefik
+# namespace). Hostnames are <name>.<domain> for prod and
+# <name>.staging.<domain> for staging, where <domain> is the node's free
+# sslip.io name (`task cloud:configure DOMAIN=...` replaces example.invalid).
+#
+# - Port 8000/8443 are Traefik's entry points; ServiceLB publishes them on
+#   the node's 80/443.
+# - Each HTTPS listener only accepts routes from its own environment's
+#   namespace, so staging can never claim a prod hostname.
+# - The HTTP listener serves ACME challenges and redirects everything else.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: traefik
+spec:
+  controllerName: traefik.io/gateway-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: traefik
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: http
+      port: 8000
+      protocol: HTTP
+      allowedRoutes:
+        namespaces: {from: Same}
+    - name: https-prod-api
+      hostname: api.example.invalid
+      port: 8443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: sagarsetu-prod-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: {sagarsetu.org/env: prod}
+    - name: https-prod-console
+      hostname: console.example.invalid
+      port: 8443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: sagarsetu-prod-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: {sagarsetu.org/env: prod}
+    - name: https-prod-auth
+      hostname: auth.example.invalid
+      port: 8443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: sagarsetu-prod-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: {sagarsetu.org/env: prod}
+    - name: https-staging-api
+      hostname: api.staging.example.invalid
+      port: 8443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: sagarsetu-staging-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: {sagarsetu.org/env: staging}
+    - name: https-staging-console
+      hostname: console.staging.example.invalid
+      port: 8443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: sagarsetu-staging-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: {sagarsetu.org/env: staging}
+    - name: https-staging-auth
+      hostname: auth.staging.example.invalid
+      port: 8443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: sagarsetu-staging-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels: {sagarsetu.org/env: staging}
+---
+# Everything on plain HTTP goes to HTTPS. cert-manager's ACME challenge
+# routes match an exact path, which wins over this "/" prefix.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: traefik
+spec:
+  parentRefs:
+    - {name: public, sectionName: http}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      filters:
+        - type: RequestRedirect
+          requestRedirect: {scheme: https, statusCode: 301}

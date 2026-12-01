@@ -6,7 +6,6 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: pg
-  namespace: sagarsetu
 spec:
   instances: 1
   imageName: ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie
@@ -38,6 +37,20 @@ spec:
         login: true
         passwordSecret:
           name: keycloak-db
+      # Martin reads the public map layer only: tiles_reader is granted
+      # SELECT on incidents_map alone (tools/migrate re-applies it after every
+      # migration), so the tile server cannot read reports' precise locations
+      # or device locations even if its config or the proxy were wrong.
+      - name: tiles_reader
+        ensure: present
+        login: false
+      - name: martin
+        ensure: present
+        login: true
+        connectionLimit: 10
+        inRoles: [tiles_reader]
+        passwordSecret:
+          name: martin-db
 ---
 # Keycloak gets its own database and role in the same cluster. One Postgres
 # instance is all the budget allows, but the data stays separated.
@@ -45,7 +58,6 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
   name: keycloak
-  namespace: sagarsetu
 spec:
   name: keycloak
   owner: keycloak_owner
